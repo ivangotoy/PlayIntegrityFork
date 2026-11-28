@@ -39,6 +39,11 @@ check "workflow: one top-level concurrency group, cancel-in-progress false" wf_c
 # offer it as an update: released versionCode = module.prop's + offset
 off=$(sed -n 's/^VERSION_CODE_OFFSET=//p' "$ROOT/.forgejo/module-ci.conf")
 check "module-ci.conf: release versionCode above module.prop's" [ "${off:-0}" -ge 1 ]
+# the release stops below VERSION_CODE_FLOOR: a floor above module.prop's code + offset (raised
+# without the offset) would stop every release before anything is published
+vc=$(sed -n 's/^versionCode=//p' "$ROOT/module/module.prop")
+floor=$(sed -n 's/^VERSION_CODE_FLOOR=//p' "$ROOT/.forgejo/module-ci.conf")
+check "module-ci.conf: VERSION_CODE_FLOOR not above module.prop's versionCode + offset" [ "${floor:-0}" -le $((${vc:-0} + ${off:-0})) ]
 
 # the job builds the dispatched commit even when main has moved since: the steps whose run text
 # clones or calls `module-ci.sh build` run against a local bare repo whose main has a commit after
