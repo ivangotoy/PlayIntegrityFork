@@ -3,6 +3,10 @@
 # signals the runner, the second would leave a marker.
 
 for sig in INT TERM; do
+    # a signal ignored when the suite started (SIGINT for a background job of a script) cannot be
+    # trapped by any shell started from here, run.sh included: such a run is not stopped by it either
+    sh -c "trap 'exit 7' $sig; kill -$sig \$\$; exit 0" > /dev/null 2>&1
+    if [ "$?" -ne 7 ]; then skip "runner: $sig is ignored in this run (inherited), run.sh cannot trap it"; continue; fi
     RR="$(mktemp -d "$WORK/case.XXXXXX")"
     mkdir -p "$RR/tests/cases" "$RR/tmp"
     cp "$ROOT/tests/run.sh" "$ROOT/tests/lib.sh" "$RR/tests/"
