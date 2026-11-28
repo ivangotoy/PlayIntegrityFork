@@ -111,8 +111,9 @@ if [ "$MODE" = build ]; then
         exec env ${drop[@]+"${drop[@]}"} setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups \
             bash "$WORK/.forgejo/module-ci.sh" build-user "$WORK"
     ) || build_rc=$?
-    # nothing the build user started outlives the build, whether it failed or not
-    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -1 2>/dev/null || true
+    # nothing the build user started outlives the build, whether it failed or not ("--": a kill
+    # such as procps' reads a bare -1 after -9 as a second option and kills nothing)
+    setpriv --reuid="$BUILD_UID" --regid="$BUILD_UID" --clear-groups kill -9 -- -1 2>/dev/null || true
     [ "${build_rc:-0}" = 0 ] || die "build failed"
     # OUT belonged to the build user until the kill above: a link left in it would turn the read
     # and the write below into root's read or write of any file. Only a real directory and,

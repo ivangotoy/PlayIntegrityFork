@@ -241,15 +241,26 @@ EOF
 fi
 
 # build step (module-ci.sh build): whatever the build user started is killed after the build,
-# failed or not. setpriv and chown are stubs: the stub records a kill and never runs it (here the
-# test user may well be the build uid, and `kill -9 -1` would end this session).
+# failed or not. setpriv and chown are stubs. The setpriv stub never passes a kill on (here the
+# test user may well be the build uid, and `kill -9 -1` would end this session): it logs the
+# argv, refuses any kill other than `kill -9 -1` or `kill -9 -- -1`, and lets the real kill parse
+# those operands with signal 0, which sends nothing (a kill that cannot parse them kills nothing
+# on the runner either).
 if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     skip "module-ci.sh build step (bash/git missing)"
 else
     BW="$(mktemp -d "$WORK/case.XXXXXX")"; mkdir -p "$BW/bin"
     cat > "$BW/bin/setpriv" <<'EOF'
 #!/bin/sh
-case " $* " in *" kill "*) echo "kill-requested $*" >> "$SETPRIV_LOG"; exit 0 ;; esac
+case " $* " in
+    *" kill "*)
+        echo "kill-requested $*" >> "$SETPRIV_LOG"
+        while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
+        if [ "$#" -eq 3 ] && [ "$1 $2 $3" = "kill -9 -1" ]; then env kill -0 -1 >> "$SETPRIV_LOG" 2>&1
+        elif [ "$#" -eq 4 ] && [ "$1 $2 $3 $4" = "kill -9 -- -1" ]; then env kill -0 -- -1 >> "$SETPRIV_LOG" 2>&1
+        else echo "kill-refused" >> "$SETPRIV_LOG"; exit 0; fi
+        echo "kill-parse-rc $?" >> "$SETPRIV_LOG"; exit 0 ;;
+esac
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
 exec "$@"
 EOF
@@ -276,10 +287,11 @@ EOF
         if [ "$1" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
         else _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing; fi
         if [ "$([ "$_rc" = 0 ] && echo 0 || echo 1)" = "$_want" ] && [ "$_res" != missing ] \
-            && ! grep -q "unbound variable" "$_b/out.log" && grep -q 'kill-requested .*--reuid=1000 .*kill -9 -1' "$_b/setpriv.log"; then
+            && ! grep -q "unbound variable" "$_b/out.log" && grep -qx 'kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1' "$_b/setpriv.log" \
+            && grep -qx 'kill-parse-rc 0' "$_b/setpriv.log"; then
             ok "module-ci.sh build step $1: exit as expected, build user's processes killed"
         else
-            bad "module-ci.sh build step $1 (rc=$_rc, $_res, kills: $(grep -c kill-requested "$_b/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
+            bad "module-ci.sh build step $1 (rc=$_rc, $_res, kill log: $(tr '\n' ' ' < "$_b/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
         fi
     }
     build_step ok
