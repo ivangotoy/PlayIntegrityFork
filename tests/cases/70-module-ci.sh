@@ -267,13 +267,18 @@ EOF
     printf '#!/bin/sh\nexit 0\n' > "$BW/bin/chown"
     chmod 755 "$BW/bin/setpriv" "$BW/bin/chown"
     # build_step <ok|failed>: a work tree with this module-ci.sh and a conf whose build() passes or fails
+    # build_step <name> '<build() body>' [<message>]: build() runs the body as the build user; with a
+    # message the step must fail with it (a result left in $OUT that root must not read or write),
+    # without one it must pass
     build_step() {
         _b="$BW/$1"; mkdir -p "$_b/.forgejo"
         cp "$ROOT/.forgejo/module-ci.sh" "$_b/.forgejo/"
         if [ "$1" = ok ]; then
             printf 'build() { echo zip > "$OUT/module.zip"; }\n' > "$_b/.forgejo/module-ci.conf"
-        else
+        elif [ "$1" = failed ]; then
             printf 'build() { echo "stub build failed" >&2; return 1; }\n' > "$_b/.forgejo/module-ci.conf"
+        else
+            printf 'build() { %s; }\n' "$2" > "$_b/.forgejo/module-ci.conf"
         fi
         (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
         : > "$_b/setpriv.log"
@@ -285,7 +290,9 @@ EOF
         (cd "$_b" && env PATH="$BW/bin:$BASE_PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid build_rc=1 \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         if [ "$1" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
-        else _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing; fi
+        elif [ "$1" = failed ]; then _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing
+        elif [ -n "${3:-}" ]; then _want=1; grep -qF -- "$3" "$_b/out.log" && _res=refused || _res=missing
+        else _want=0; grep -qx "==> build done" "$_b/out.log" && _res=done || _res=missing; fi
         if [ "$([ "$_rc" = 0 ] && echo 0 || echo 1)" = "$_want" ] && [ "$_res" != missing ] \
             && ! grep -q "unbound variable" "$_b/out.log" && grep -qx 'kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1' "$_b/setpriv.log" \
             && grep -qx 'kill-parse-rc 0' "$_b/setpriv.log"; then
@@ -296,4 +303,28 @@ EOF
     }
     build_step ok
     build_step failed
+
+    # results the build user left in $OUT (b9d425f): root uses only a real $OUT directory and, per
+    # name, nothing or a regular file. Each link target lives outside the work tree and must keep
+    # its content, inode and mtime. snap <path>: content and stat of a file, or listing and stat of a dir
+    BT="$BW/targets"; mkdir -p "$BT"
+    snap() { if [ -d "$1" ]; then ls -A "$1"; else cat "$1"; fi; stat -c '%i %s %y' "$1"; }
+    untouched() { [ "$(snap "$1")" = "$(cat "$1.snap")" ]; }
+    mkdir -p "$BT/outdir"; echo zip > "$BT/outdir/module.zip"
+    echo keep > "$BT/desc.txt"; echo zz-upstream-secret > "$BT/updesc.txt"; echo zipdata > "$BT/zip.txt"
+    for _t in outdir desc.txt updesc.txt zip.txt; do snap "$BT/$_t" > "$BT/$_t.snap"; done
+    build_step out-dir-link "rm -rf \"\$OUT\"; ln -s \"$BT/outdir\" \"\$OUT\"" ".ci-out is not a directory"
+    check "build step out-dir-link: link target directory untouched" untouched "$BT/outdir"
+    build_step desc-link "echo zip > \"\$OUT/module.zip\"; ln -s \"$BT/desc.txt\" \"\$OUT/desc\"" ".ci-out/desc is not a regular file"
+    check "build step desc-link: link target untouched" untouched "$BT/desc.txt"
+    build_step updesc-link "echo zip > \"\$OUT/module.zip\"; ln -s \"$BT/updesc.txt\" \"\$OUT/upstream-desc\"" ".ci-out/upstream-desc is not a regular file"
+    check "build step updesc-link: link target untouched" untouched "$BT/updesc.txt"
+    check "build step updesc-link: target text not copied to desc" sh -c '! grep -qs zz-upstream-secret "$1"' - "$BW/updesc-link/.ci-out/desc"
+    build_step zip-link "ln -s \"$BT/zip.txt\" \"\$OUT/module.zip\"" ".ci-out/module.zip is not a regular file"
+    check "build step zip-link: link target untouched" untouched "$BT/zip.txt"
+    build_step desc-dir "echo zip > \"\$OUT/module.zip\"; mkdir \"\$OUT/desc\"" ".ci-out/desc is not a regular file"
+    build_step updesc-fifo "echo zip > \"\$OUT/module.zip\"; mkfifo \"\$OUT/upstream-desc\"" ".ci-out/upstream-desc is not a regular file"
+    # regular files: the first line of upstream-desc becomes desc
+    build_step updesc-file "echo zip > \"\$OUT/module.zip\"; printf 'zz/upstream@main 0123456789ab\\nmore\\n' > \"\$OUT/upstream-desc\""
+    check "build step updesc-file: desc holds the first line of upstream-desc" test "$(cat "$BW/updesc-file/.ci-out/desc" 2>/dev/null)" = "zz/upstream@main 0123456789ab"
 fi
