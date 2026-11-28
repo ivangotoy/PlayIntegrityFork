@@ -324,6 +324,14 @@ EOF
     check "build step zip-link: link target untouched" untouched "$BT/zip.txt"
     build_step desc-dir "echo zip > \"\$OUT/module.zip\"; mkdir \"\$OUT/desc\"" ".ci-out/desc is not a regular file"
     build_step updesc-fifo "echo zip > \"\$OUT/module.zip\"; mkfifo \"\$OUT/upstream-desc\"" ".ci-out/upstream-desc is not a regular file"
+    # a hard link the build user made in $OUT to a file elsewhere (fs.protected_hardlinks=0 lets it
+    # link files it cannot write): root must neither write through it nor read it
+    echo keep > "$BT/desc-hl.txt"; echo zz-upstream-secret > "$BT/updesc-hl.txt"
+    for _t in desc-hl.txt updesc-hl.txt; do snap "$BT/$_t" > "$BT/$_t.snap"; done
+    build_step desc-hardlink "echo zip > \"\$OUT/module.zip\"; ln \"$BT/desc-hl.txt\" \"\$OUT/desc\"" ".ci-out/desc is not a regular file"
+    check "build step desc-hardlink: link target untouched" untouched "$BT/desc-hl.txt"
+    build_step updesc-hardlink "echo zip > \"\$OUT/module.zip\"; ln \"$BT/updesc-hl.txt\" \"\$OUT/upstream-desc\"" ".ci-out/upstream-desc is not a regular file"
+    check "build step updesc-hardlink: target text not copied to desc" sh -c '! grep -qs zz-upstream-secret "$1"' - "$BW/updesc-hardlink/.ci-out/desc"
     # regular files: the first line of upstream-desc becomes desc
     build_step updesc-file "echo zip > \"\$OUT/module.zip\"; printf 'zz/upstream@main 0123456789ab\\nmore\\n' > \"\$OUT/upstream-desc\""
     check "build step updesc-file: desc holds the first line of upstream-desc" test "$(cat "$BW/updesc-file/.ci-out/desc" 2>/dev/null)" = "zz/upstream@main 0123456789ab"
