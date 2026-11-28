@@ -7,7 +7,10 @@ ROOT="$(cd -P "$(dirname "$0")/.." && pwd)"
 TEST_SH="${TEST_SH:-sh}"
 BASE_PATH="$PATH"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/pif-tests.XXXXXX")" || exit 2
-[ -n "$KEEP_WORK" ] || trap 'rm -rf "$WORK"' EXIT INT TERM
+[ -n "$KEEP_WORK" ] || trap 'rm -rf "$WORK"' EXIT
+# an interrupted run stops here (the EXIT trap still removes WORK) instead of going on with the next case
+trap 'exit 130' INT
+trap 'exit 143' TERM
 export ROOT TEST_SH BASE_PATH WORK
 
 . "$ROOT/tests/lib.sh"
