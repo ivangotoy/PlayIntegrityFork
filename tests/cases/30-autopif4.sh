@@ -110,6 +110,16 @@ check "odd image host: nc gets no extra arguments" sh -c '! grep "^nc " "$1" | g
 check "odd image host: config installed" test -f "$MOD/custom.pif.prop"
 check "plain image host still probed with nc" sh -c 'grep -q -x "nc dl.example.invalid 80" "$1"' - "$CASE_FIRST_LOG"
 
+# an image server that accepts the HEAD probe and never answers does not hold autopif4: the probe is
+# cut off (the real timeout command runs a stub nc that hangs) and the wget --spider fallback is used
+new_root
+write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
+printf '#!/bin/sh\necho "nc $*" >> "$STUB_LOG"\ncat > /dev/null\nexec sleep 60\n' > "$W/bin/nc"; chmod 755 "$W/bin/nc"
+t0=$(date +%s); run_autopif; rc=$?; t1=$(date +%s)
+check "hung image server: autopif4 exits 0" test "$rc" -eq 0
+check "hung image server: probe cut off ($((t1 - t0)) s, nc stub hangs 60 s)" test $((t1 - t0)) -lt 40
+check "hung image server: wget --spider fallback used" sh -c 'grep "^wget" "$1" | grep -q -- --spider' - "$W/calls.log"
+
 # action.sh runs autopif4 with device matching unless skipmatchdevice exists
 new_root
 write_fetch_stubs "$ROOT/tests/fixtures/autopif4"

@@ -138,7 +138,7 @@ case "$FI_HOST" in
   -*|*[!A-Za-z0-9.-]*) FI_HOST="";;
 esac;
 if [ "$FI" -a "$FI_HOST" -a "$FI_PATH" ]; then
-  nc "$FI_HOST" 80 <<EOF | tr -d '\r' > PIXEL_ZIP_HEADERS;
+  timeout 10 nc "$FI_HOST" 80 <<EOF | tr -d '\r' > PIXEL_ZIP_HEADERS;
 HEAD $FI_PATH HTTP/1.1
 Host: $FI_HOST
 Connection: close
