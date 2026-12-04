@@ -242,3 +242,48 @@ for S in "$TEST_SH" mksh dash; do
     check "json value ending in a backslash under $S: refused, exit 1" test "$rc" -eq 1
     check "json value ending in a backslash under $S: file unchanged" cmp -s "$MOD/custom.pif.json" "$W/orig.json"
 done
+
+# a write of the converted file that fails (a full disk: the final sed, or the json fix-up awk, cannot
+# write) exits 1 and puts the previous file back; nothing half-written is left as the config.
+# fail_tool <tool> <case pattern of its program text>: a wrapper that fails only that one call
+fail_tool() {
+    _real="$(command -v "$1")"
+    printf '#!/bin/sh\nfor a in "$@"; do case "$a" in %s) printf PARTIAL; echo "%s: write error: No space left on device" >&2; exit 4;; esac; done\nexec "%s" "$@"\n' "$2" "$1" "$_real" > "$W/bin/$1"
+    chmod 755 "$W/bin/$1"
+}
+new_root
+printf 'MANUFACTURER=Google\nMODEL=Pixel Old\nFINGERPRINT=google/zzdev/zzdev:99/ZZ1A.250101.001/1234567:user/release-keys\n' > "$MOD/custom.pif.prop"
+cp "$MOD/custom.pif.prop" "$W/old.prop"
+fail_tool sed "'\$s/,/\\n}/'"
+(cd "$MOD" && "$TEST_SH" "$MOD/migrate.sh" -f "$MOD/custom.pif.prop") > "$W/wf.out" 2>&1
+rc=$?
+check "failed write (prop): exit 1" test "$rc" -eq 1
+check "failed write (prop): previous custom.pif.prop put back" cmp -s "$MOD/custom.pif.prop" "$W/old.prop"
+check "failed write (prop): failure reported" has_text "$W/wf.out" "Writing $MOD/custom.pif.prop failed"
+new_root
+printf '{\n  "MANUFACTURER": "Google",\n  "MODEL": "Pixel Old",\n  "FINGERPRINT": "google/zzdev/zzdev:99/ZZ1A.250101.001/1234567:user/release-keys"\n}\n' > "$MOD/custom.pif.json"
+cp "$MOD/custom.pif.json" "$W/old.json"
+fail_tool awk "*'o = o c d'*"
+(cd "$MOD" && "$TEST_SH" "$MOD/migrate.sh" --install "$MOD/custom.pif.json") > "$W/wfj.out" 2>&1
+rc=$?
+check "failed json fix-up write (install): exit 1" test "$rc" -eq 1
+check "failed json fix-up write (install): previous custom.pif.json put back" cmp -s "$MOD/custom.pif.json" "$W/old.json"
+check "failed json fix-up write (install): no temp file left" test ! -e "$MOD/custom.pif.json.tmp"
+# autopif4's call (-i pif.prop, no previous output): exit 1, no output file left
+new_root
+mkdir -p "$W/ap"
+printf 'MANUFACTURER=Google\nMODEL=Pixel Test\nFINGERPRINT=google/zzdev/zzdev:99/ZZ1A.250101.001/1234567:user/release-keys\n' > "$W/ap/pif.prop"
+fail_tool sed "'\$s/,/\\n}/'"
+(cd "$W/ap" && "$TEST_SH" "$MOD/migrate.sh" -i pif.prop) > "$W/wfi.out" 2>&1
+rc=$?
+check "failed write (-i pif.prop): exit 1" test "$rc" -eq 1
+check "failed write (-i pif.prop): no output file left" test ! -e "$W/ap/custom.pif.prop"
+# the same with the real sed writing to a full device (/dev/full): its failed flush gives the status
+new_root
+mkdir -p "$W/full"
+printf 'MANUFACTURER=Google\nMODEL=Pixel Test\nFINGERPRINT=google/zzdev/zzdev:99/ZZ1A.250101.001/1234567:user/release-keys\n' > "$W/full/pif.prop"
+ln -s /dev/full "$W/full/custom.pif.prop"
+(cd "$W/full" && "$TEST_SH" "$MOD/migrate.sh" -i pif.prop) > "$W/wfd.out" 2>&1
+rc=$?
+check "write to a full device (-i pif.prop, real sed): exit 1" test "$rc" -eq 1
+check "write to a full device (-i pif.prop, real sed): failure reported" has_text "$W/wfd.out" "Writing $W/full/custom.pif.prop failed"

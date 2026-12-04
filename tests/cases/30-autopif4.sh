@@ -68,6 +68,19 @@ check "failed migrate.sh: stopped at the conversion" has_text "$W/autopif.out" "
 check "failed migrate.sh: live custom.pif.prop unchanged, no backup made" sh -c 'cmp -s "$1" "$2" && test ! -e "$1.bak"' - "$MOD/custom.pif.prop" "$W/old.prop"
 check "failed migrate.sh: Play processes not killed" sh -c '! grep -q "^killall" "$1"' - "$W/calls.log"
 
+# the real migrate.sh cannot write its output (a directory in the way): autopif4 stops at the conversion
+# and the live config stays as it was
+new_root
+write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
+printf 'MODEL=Pixel Old\nspoofSignature=1\n' > "$MOD/custom.pif.prop"
+cp "$MOD/custom.pif.prop" "$W/old.prop"
+mkdir -p "$MOD/autopif4/custom.pif.prop/x"
+run_autopif
+check "unwritable migrate.sh output: autopif4 fails" test "$?" -ne 0
+check "unwritable migrate.sh output: stopped at the conversion" has_text "$W/autopif.out" "Failed to convert pif.prop with migrate.sh"
+check "unwritable migrate.sh output: live custom.pif.prop unchanged, no backup made" sh -c 'cmp -s "$1" "$2" && test ! -e "$1.bak"' - "$MOD/custom.pif.prop" "$W/old.prop"
+check "unwritable migrate.sh output: Play processes not killed" sh -c '! grep -q "^killall" "$1"' - "$W/calls.log"
+
 # downloaded values with characters that break the config or sed sinks are refused
 new_root
 mkdir -p "$W/fix" && cp "$ROOT"/tests/fixtures/autopif4/* "$W/fix/"

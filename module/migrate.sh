@@ -307,10 +307,11 @@ keep_advanced() {
     fi;
   fi;
 }
+OUTBAK=;
 if [ -f "$OUT" ]; then
   keep_advanced "$OUT";
   item "Renaming old file to $(basename "$OUT").bak ...";
-  mv -f "$OUT" "$OUT.bak";
+  mv -f "$OUT" "$OUT.bak" && OUTBAK=1;
 else
   case "$FILE" in
     *.$FORMAT) ;;
@@ -318,6 +319,11 @@ else
   esac;
 fi;
 
+# a write that fails (e.g. a full disk) puts back the file renamed above and exits 1, so a caller keeps its config
+write_failed() {
+  if [ "$OUTBAK" ]; then mv -f "$OUT.bak" "$OUT"; else rm -f "$OUT" 2>/dev/null; fi;
+  echo "! Writing $OUT failed"; exit 1;
+}
 [ "$INSTALL" ] || item "Writing fields and properties to updated custom.pif.$FORMAT ...";
 item "Adding Advanced Settings entries ...";
 
@@ -341,7 +347,7 @@ echo "$PRE"'ro.product.first_api_level'"$MID$DEVICE_INITIAL_SDK_INT$POST";
 echo "$N$CMNT Advanced Settings";
 for SETTING in $ADVSETTINGS; do
   eval echo "$EVALPRE$SETTING\$MID\$$SETTING\$POST";
-done) | sed '$s/,/\n}/' > "$OUT";
+done) | sed '$s/,/\n}/' > "$OUT" || write_failed;
 
 # values read from json come back with \\ decoded to \ (as the old eval did): in a json output a
 # backslash that starts no JSON escape is written doubled, so the file stays valid JSON for the module
@@ -354,7 +360,7 @@ if [ "$FORMAT" = json ]; then
       else o = o c;
     }
     print o;
-  }' "$OUT" > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT" || rm -f "$OUT.tmp";
+  }' "$OUT" > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT" || { rm -f "$OUT.tmp"; write_failed; };
 fi;
 
 [ "$INSTALL" ] || cat "$OUT";
