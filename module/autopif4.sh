@@ -205,7 +205,7 @@ case "$SECURITY_PATCH" in
 esac;
 
 item "Dumping values to minimal pif.prop ...";
-cat <<EOF | tee pif.prop;
+cat <<EOF | tee pif.prop || die "Failed to write pif.prop";
 MANUFACTURER=Google
 MODEL=$MODEL
 FINGERPRINT=google/$PRODUCT/$DEVICE:CANARY/$ID/$INCREMENTAL:user/release-keys
@@ -267,6 +267,7 @@ if [ "$DIR" = /data/adb/modules/playintegrityfork/autopif4 ]; then
   else
     NEWNAME="pif.prop";
   fi;
+  cp -f $NEWNAME ../$NEWNAME.new || { rm -f ../$NEWNAME.new; die "Failed to install $NEWNAME"; };
   for OLDPIF in $NEWNAME custom.pif.json; do
     if [ -f "../$OLDPIF" ]; then
       item "Renaming old file to $OLDPIF.bak ...";
@@ -274,7 +275,7 @@ if [ "$DIR" = /data/adb/modules/playintegrityfork/autopif4 ]; then
     fi;
   done;
   item "Installing new prop ...";
-  cp -fv $NEWNAME ..;
+  mv -fv ../$NEWNAME.new ../$NEWNAME;
   TS_DIR=/data/adb/tricky_store;
   if [ -d /data/adb/teesim -o -d /data/adb/omk ]; then
     warn "TEESimulator v4.x/Oh My KeyMint must be configured manually, ensure patch levels match ro.build.version.security_patch value";

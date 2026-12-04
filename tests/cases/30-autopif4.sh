@@ -143,6 +143,33 @@ check "action.sh exits 0" test "$?" -eq 0
 check "action.sh matched device model" has_line "$MOD/custom.pif.prop" "MODEL=Pixel Test Local"
 check "action.sh reports done" has_text "$W/action.out" "Done!"
 
+# autopif4.sh's own writes that fail (a full disk) install nothing: the live config stays as it was and
+# the Play processes are not killed. The stub fails like tee on a full disk (file left empty, exit 1);
+# the cp stub fails every copy into the module dir, where a stale backup must not become the config.
+for wf in tee cp; do
+    new_root
+    write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
+    printf 'MODEL=Pixel Old\nspoofSignature=1\n' > "$MOD/custom.pif.prop"
+    cp "$MOD/custom.pif.prop" "$W/old.prop"
+    if [ "$wf" = tee ]; then
+        printf '#!/bin/sh\n: > "$1"\ncat\nexit 1\n' > "$W/bin/tee"
+    else
+        printf 'MODEL=Pixel Stale\n' > "$MOD/custom.pif.prop.bak"
+        printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in ..|../*) echo "cp: write error: No space left on device" >&2; exit 1;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$W/bin/cp"
+    fi
+    chmod 755 "$W/bin/$wf"
+    run_autopif
+    check "failed $wf write: autopif4 fails" test "$?" -ne 0
+    check "failed $wf write: live custom.pif.prop unchanged" cmp -s "$MOD/custom.pif.prop" "$W/old.prop"
+    check "failed $wf write: Play processes not killed" sh -c '! grep -q "^killall" "$1"' - "$W/calls.log"
+    if [ "$wf" = cp ]; then
+        rm -f "$MOD/custom.pif.prop"
+        run_autopif
+        check "failed cp write, no live config: the stale backup is not installed" test ! -e "$MOD/custom.pif.prop"
+        check "failed cp write: no partial copy left in the module dir" test ! -e "$MOD/custom.pif.prop.new"
+    fi
+done
+
 # killpi.sh needs root
 new_root
 printf "#!/bin/sh\necho shell\n" > "$W/bin/whoami"
