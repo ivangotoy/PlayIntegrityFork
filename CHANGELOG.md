@@ -12,6 +12,10 @@
 - Fix a custom.pif.prop holding only comments to unload the Zygisk module like a missing config
 - Fix WebUI JSON import writing values the Zygisk module would split into extra entries or cut short
 - Fix migrate.sh writing an invalid custom.pif.json for a value holding an escaped backslash
+- Fix autopif4 hanging on a Factory Image server that never answers the release date check (now stops after 10 seconds)
+- Fix migrate.sh to exit with an error and put the previous file back when writing the converted file fails
+- Fix autopif4 to keep the existing custom.pif.prop when writing or installing the new print fails
+- Include upstream Action change to detect running in Magisk yet another way
 
 ## Custom Fork v18
 
