@@ -55,9 +55,9 @@ for APP in $(grep -v '^#' $LIST); do
                             HIDECFG=$MODPATH$PREFIX$CFG
                             if [ ! -f "$HIDECFG" ]; then
                                 mkdir -p $(dirname $HIDECFG)
-                                cp -af $CFG $HIDECFG
+                                cp -af $CFG $HIDECFG && cmp -s $CFG $HIDECFG || { rm -f $HIDECFG; HIDECFG=; }
                             fi
-                            sed -i 's;<overlay \(package="'"$PKGNAME"'".*\) />;<!-- overlay \1 -->;' $HIDECFG
+                            [ "$HIDECFG" ] && sed -i 's;<overlay \(package="'"$PKGNAME"'".*\) />;<!-- overlay \1 -->;' $HIDECFG
                         fi
                     fi
                 fi
