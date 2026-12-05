@@ -251,4 +251,19 @@ check "webui setMode match, rm fails: failure logged" grep -q "Removing skipmatc
         check "webui setFlag, full disk ($FT): no temp file left" test ! -e "$C.tmp"
         check "webui setFlag, full disk ($FT): not reported as set, nothing killed" sh -c 'test -s "$1" && ! grep -q "Spoof Build off\|Set spoofBuild\|killpi.sh" "$1"' - "$W/flag-full.json"
     done
+    # a base64 -d that cuts its write short and still exits 0 (busybox on a full disk, measured; F94):
+    # the cut-off temp file is not renamed over the config and the write is not reported as done
+    for SC in save url file; do
+        new_root
+        C="$MOD/custom.pif.prop"
+        cp "$OLDCFG" "$C"
+        mkdir -p "$W/shortbin"
+        printf '#!/bin/sh\n"%s" "$@" | head -c 20\n' "$(command -v base64)" > "$W/shortbin/base64"
+        chmod 755 "$W/shortbin/base64"
+        PATH="$W/shortbin:$PATH" node "$WJS" "$WORK/webui-write-page.js" "$W" "$SC" "$NEWTXT" "$W/short.json" 2> "$W/short.err"
+        check "webui $SC, write cut short (exit 0): harness ran" test -s "$W/short.json"
+        check "webui $SC, write cut short (exit 0): old custom.pif.prop kept" cmp -s "$OLDCFG" "$C"
+        check "webui $SC, write cut short (exit 0): no temp file left" test ! -e "$C.tmp"
+        check "webui $SC, write cut short (exit 0): not reported as done, nothing killed" sh -c 'test -s "$1" && ! grep -q "✓\|Saved custom.pif.prop\|Copied \|Downloaded \|killpi.sh" "$1"' - "$W/short.json"
+    done
 fi

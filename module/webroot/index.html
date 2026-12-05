@@ -460,9 +460,10 @@ function jsonToProp(text, skipped = []) {
 }
 
 // Write base64 text to custom.pif.prop through a temp file: a failed decode or write leaves the
-// old file as it was and throws, so the caller does not report it as done.
+// old file as it was and throws, so the caller does not report it as done. The temp file must hold
+// every decoded byte: some base64 -d exit 0 when the write was cut short (a full disk).
 async function writeConfig(b64) {
-  const r = await exec(`echo "${b64}" | base64 -d > ${CFG}.tmp && mv -f ${CFG}.tmp ${CFG} || { rm -f ${CFG}.tmp; false; }`);
+  const r = await exec(`echo "${b64}" | base64 -d > ${CFG}.tmp && [ $(wc -c < ${CFG}.tmp) -eq ${atob(b64).length} ] && mv -f ${CFG}.tmp ${CFG} || { rm -f ${CFG}.tmp; false; }`);
   if (r.errno) throw new Error(`Writing ${CFG} failed${r.stderr.trim() ? ": " + r.stderr.trim() : ""}`);
 }
 
