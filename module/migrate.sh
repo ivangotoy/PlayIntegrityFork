@@ -331,7 +331,9 @@ case $FORMAT in
   json) CMNT='  //'; EVALPRE='\ \ \ \ \"'; SECPRE1='    '; SECPRE2='"'; PRE='    "'; MID='": "'; POST='",';;
   prop) CMNT='#'; MID='=';;
 esac;
-([ "$FORMAT" = "json" ] && echo '{';
+# the text is made twice: once into the file, once to compare it with what the file holds (some sed
+# and awk exit 0 when their write to a full disk was cut short)
+gen_out() { ([ "$FORMAT" = "json" ] && echo '{';
 echo "$CMNT Build Fields";
 for FIELD in $ALLFIELDS; do
   eval echo "$EVALPRE$FIELD\$MID\$$FIELD\$POST";
@@ -347,12 +349,13 @@ echo "$PRE"'ro.product.first_api_level'"$MID$DEVICE_INITIAL_SDK_INT$POST";
 echo "$N$CMNT Advanced Settings";
 for SETTING in $ADVSETTINGS; do
   eval echo "$EVALPRE$SETTING\$MID\$$SETTING\$POST";
-done) | sed '$s/,/\n}/' > "$OUT" || write_failed;
+done) | sed '$s/,/\n}/'; }
+gen_out > "$OUT" && [ -f "$OUT" ] && [ "$(cat "$OUT")" = "$(gen_out)" ] || write_failed;
 
 # values read from json come back with \\ decoded to \ (as the old eval did): in a json output a
 # backslash that starts no JSON escape is written doubled, so the file stays valid JSON for the module
 if [ "$FORMAT" = json ]; then
-  LC_ALL=C awk '{
+  json_fix() { LC_ALL=C awk '{
     s = $0; n = length(s); o = "";
     for (i = 1; i <= n; i++) {
       c = substr(s, i, 1);
@@ -360,7 +363,8 @@ if [ "$FORMAT" = json ]; then
       else o = o c;
     }
     print o;
-  }' "$OUT" > "$OUT.tmp" && mv -f "$OUT.tmp" "$OUT" || { rm -f "$OUT.tmp"; write_failed; };
+  }' "$OUT"; }
+  json_fix > "$OUT.tmp" && [ "$(cat "$OUT.tmp")" = "$(json_fix)" ] && mv -f "$OUT.tmp" "$OUT" || { rm -f "$OUT.tmp"; write_failed; };
 fi;
 
 [ "$INSTALL" ] || cat "$OUT";
