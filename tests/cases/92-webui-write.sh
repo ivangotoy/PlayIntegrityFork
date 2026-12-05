@@ -231,4 +231,24 @@ check "webui setMode match, rm fails: failure logged" grep -q "Removing skipmatc
     node "$WJS" "$WORK/webui-write-page.js" "$W" piflog /dev/null "$W/log-grep2.json" 2> "$W/log-grep2.err"
     rm -f "$W/bin/grep"
     check "webui save logcat, grep error: not reported as saved" sh -c 'test -s "$1" && ! grep -q "✓" "$1" && grep -q "pif.log failed" "$1"' - "$W/log-grep2.json"
+    # setFlag on a full disk (F89): toybox sed -i (Android's sed) renames its cut-off temp file over the
+    # file it edits and exits 1, and toybox cp leaves an empty copy and exits 0. Neither may empty the
+    # live custom.pif.prop; the change is reported as failed and nothing is killed.
+    for FT in sed cp; do
+        new_root
+        C="$MOD/custom.pif.prop"
+        printf 'MODEL=Pixel\nspoofBuild=1\n' > "$C"; cp "$C" "$W/full.orig"
+        mkdir -p "$W/fullbin"
+        if [ "$FT" = sed ]; then
+            printf '#!/bin/sh\ncase " $* " in *" -i "*) for a in "$@"; do last="$a"; done; : > "$last"; echo "sed: short write: No space left on device" >&2; exit 1;; esac\nexec "%s" "$@"\n' "$(command -v sed)" > "$W/fullbin/sed"
+        else
+            printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\n: > "$last"\n' > "$W/fullbin/cp"
+        fi
+        chmod 755 "$W/fullbin/$FT"
+        PATH="$W/fullbin:$PATH" node "$WJS" "$WORK/webui-write-page.js" "$W" setflag spoofBuild=0 "$W/flag-full.json" 2> "$W/flag-full.err"
+        check "webui setFlag, full disk ($FT): harness ran" test -s "$W/flag-full.json"
+        check "webui setFlag, full disk ($FT): live custom.pif.prop unchanged" cmp -s "$W/full.orig" "$C"
+        check "webui setFlag, full disk ($FT): no temp file left" test ! -e "$C.tmp"
+        check "webui setFlag, full disk ($FT): not reported as set, nothing killed" sh -c 'test -s "$1" && ! grep -q "Spoof Build off\|Set spoofBuild\|killpi.sh" "$1"' - "$W/flag-full.json"
+    done
 fi
