@@ -254,9 +254,9 @@ if [ -f "$MIGRATE" ]; then
       *\;*|*\&*|*\\*) warn "Ignoring unexpected $SETTING value in $OLDPIF"; TMPVAL="";;
     esac;
     eval $SETTING=\$TMPVAL;
-    [ -n "$TMPVAL" ] && sed -i "s;\($SETTING=\).;\1$TMPVAL;" custom.pif.prop;
+    [ -z "$TMPVAL" ] || sed -i "s;\($SETTING=\).;\1$TMPVAL;" custom.pif.prop || die "Failed to update custom.pif.prop";
   done;
-  [ "$PATCH_COMMENT" ] && sed -i 's;ro.build.version.security_patch;#ro.build.version.security_patch;' custom.pif.prop;
+  [ -z "$PATCH_COMMENT" ] || sed -i 's;ro.build.version.security_patch;#ro.build.version.security_patch;' custom.pif.prop || die "Failed to update custom.pif.prop";
   echo "\n# Canary Released: $CANARY_REL_DATE\n# Estimated Expiry: $CANARY_EXP_DATE" >> custom.pif.prop;
   cat custom.pif.prop;
 fi;
