@@ -38,7 +38,7 @@ fi
 for FILE in custom.app_replace_list.txt custom.pif.json custom.pif.prop skipaddprop skipdelprop skipmatchdevice skippersistprop uninstall.sh; do
     if [ -f "/data/adb/modules/playintegrityfork/$FILE" ]; then
         ui_print "- Restoring $FILE"
-        cp -af /data/adb/modules/playintegrityfork/$FILE $MODPATH/$FILE
+        cp -af /data/adb/modules/playintegrityfork/$FILE $MODPATH/$FILE && cmp -s /data/adb/modules/playintegrityfork/$FILE $MODPATH/$FILE || abort "! Restoring $FILE failed"
     fi
 done
 
@@ -52,7 +52,7 @@ if [ ! -f /data/adb/modules/playintegrityfork/service.sh -o "$MODPATH" = /data/a
     for FILE in custom.app_replace_list.txt custom.pif.json custom.pif.prop skipaddprop skipdelprop skipmatchdevice skippersistprop uninstall.sh; do
         if [ -f "/data/adb/modules/playintegrityfix/$FILE" ]; then
             ui_print "- Restoring $FILE"
-            cp -af /data/adb/modules/playintegrityfix/$FILE $MODPATH/$FILE
+            cp -af /data/adb/modules/playintegrityfix/$FILE $MODPATH/$FILE && cmp -s /data/adb/modules/playintegrityfix/$FILE $MODPATH/$FILE || abort "! Restoring $FILE failed"
         fi
     done
 fi
