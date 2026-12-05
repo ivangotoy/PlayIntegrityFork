@@ -16,6 +16,12 @@
 - Fix migrate.sh to exit with an error and put the previous file back when writing the converted file fails
 - Fix autopif4 to keep the existing custom.pif.prop when writing or installing the new print fails
 - Include upstream Action change to detect running in Magisk yet another way
+- Fix autopif4, migrate.sh and the WebUI to keep the existing config when a full disk cuts a write short and the tool still reports success
+- Fix WebUI settings switches to leave custom.pif.prop as it was when the change cannot be written
+- Fix autopif4 to leave Tricky Store's security_patch.txt as it was when updating it fails
+- Fix the module update to stop when restoring the existing config files fails instead of installing cut-off copies
+- Fix a cut-off copy of a ROM overlay config to be removed and copied again on the next boot
+- Include upstream Action change to support KsuWebUI-SN and open WebUI X in its existing process
 
 ## Custom Fork v18
 
