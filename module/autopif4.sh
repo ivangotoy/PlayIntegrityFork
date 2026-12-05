@@ -267,7 +267,7 @@ if [ "$DIR" = /data/adb/modules/playintegrityfork/autopif4 ]; then
   else
     NEWNAME="pif.prop";
   fi;
-  cp -f $NEWNAME ../$NEWNAME.new || { rm -f ../$NEWNAME.new; die "Failed to install $NEWNAME"; };
+  cp -f $NEWNAME ../$NEWNAME.new && cmp -s $NEWNAME ../$NEWNAME.new || { rm -f ../$NEWNAME.new; die "Failed to install $NEWNAME"; };
   for OLDPIF in $NEWNAME custom.pif.json; do
     if [ -f "../$OLDPIF" ]; then
       item "Renaming old file to $OLDPIF.bak ...";
