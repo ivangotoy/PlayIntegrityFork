@@ -280,12 +280,15 @@ if [ "$DIR" = /data/adb/modules/playintegrityfork/autopif4 ]; then
   if [ -d /data/adb/teesim -o -d /data/adb/omk ]; then
     warn "TEESimulator v4.x/Oh My KeyMint must be configured manually, ensure patch levels match ro.build.version.security_patch value";
   elif [ -d "$TS_DIR" ]; then
-    TS_SECPAT=$TS_DIR/security_patch.txt;
-    touch $TS_SECPAT;
+    TS_LIVE=$TS_DIR/security_patch.txt;
+    TS_SECPAT=security_patch.txt;
+    touch $TS_LIVE;
+    cp -fp $TS_LIVE $TS_SECPAT && cmp -s $TS_LIVE $TS_SECPAT || die "Failed to copy $TS_LIVE";
+    TS_FAIL=; ts_sed() { sed -i "$@" || TS_FAIL=1; };
     if [ -f /data/adb/modules/tricky_store/libTEESimulator.so -o -f /data/adb/modules/tricky_store/libTrickyStoreOSS.so ]; then
       item "Updating TEESimulator/Tricky Store OSS security_patch.txt ...";
       if [ ! -s "$TS_SECPAT" ]; then
-        cat <<EOF > $TS_SECPAT;
+        cat <<EOF > $TS_SECPAT || TS_FAIL=1;
 all=
 
 [com.google.android.gms]
@@ -294,17 +297,18 @@ EOF
       fi;
     else
       item "Updating Tricky Store security_patch.txt ...";
-      [ -s "$TS_SECPAT" ] || echo "all=" > $TS_SECPAT;
-      grep -qE '^[0-9]{8}$' $TS_SECPAT && sed -i "s/^.*$/${SECURITY_PATCH//-}/" $TS_SECPAT;
-      grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' $TS_SECPAT && sed -i "s/^.*$/$SECURITY_PATCH/" $TS_SECPAT;
+      [ -s "$TS_SECPAT" ] || echo "all=" > $TS_SECPAT || TS_FAIL=1;
+      grep -qE '^[0-9]{8}$' $TS_SECPAT && ts_sed "s/^.*$/${SECURITY_PATCH//-}/" $TS_SECPAT;
+      grep -qE '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' $TS_SECPAT && ts_sed "s/^.*$/$SECURITY_PATCH/" $TS_SECPAT;
     fi;
     if ! grep -q 'all=device_default' $TS_SECPAT; then
-      grep -q 'all=' $TS_SECPAT && sed -i "s/all=.*/all=$SECURITY_PATCH/" $TS_SECPAT;
+      grep -q 'all=' $TS_SECPAT && ts_sed "s/all=.*/all=$SECURITY_PATCH/" $TS_SECPAT;
     fi;
     if ! grep -q 'system=no' $TS_SECPAT; then
-      grep -q 'system=' $TS_SECPAT && sed -i "s/system=.*/system=$(echo ${SECURITY_PATCH//-} | cut -c-6)/" $TS_SECPAT;
+      grep -q 'system=' $TS_SECPAT && ts_sed "s/system=.*/system=$(echo ${SECURITY_PATCH//-} | cut -c-6)/" $TS_SECPAT;
     fi;
-    sed -i '$a\' $TS_SECPAT;
+    ts_sed '$a\' $TS_SECPAT;
+    [ -z "$TS_FAIL" ] && cp -fp $TS_SECPAT $TS_LIVE.new && cmp -s $TS_SECPAT $TS_LIVE.new && mv -f $TS_LIVE.new $TS_LIVE || { rm -f $TS_LIVE.new; die "Failed to update $TS_LIVE"; };
     cat $TS_SECPAT;
   fi;
   if [ -f /data/adb/modules/playintegrityfork/killpi.sh ]; then
