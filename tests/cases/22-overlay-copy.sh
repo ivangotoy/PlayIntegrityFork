@@ -1,8 +1,8 @@
 # common_setup.sh (install and every boot): the copy of a ROM overlay config.xml that is then edited to
 # comment out a hidden overlay. On a full disk busybox cp leaves a partial copy and exits 1, toybox cp
-# an empty one and exits 0 (both measured). Such a copy must not stay in the module, where it would be
-# overlaid over the ROM's config and never copied again (the copy is made only when none exists); no
-# "commented out" message is printed for it. Scenario as in 20-install (app hide list).
+# an empty one and exits 0 (both measured). Such a copy (written to config.xml.new, then moved over the
+# copy) must not stay in the module, where it would be overlaid over the ROM's config; no "commented out"
+# message is printed for it. Scenario as in 20-install (app hide list).
 for CPF in partial empty; do
     new_root
     NEW="$W/data/adb/modules_update/playintegrityfork"
@@ -14,9 +14,9 @@ for CPF in partial empty; do
     printf '#!/bin/sh\necho "android x zz.overlay.pkg overlay overlay"\n' > "$W/bin/unzip"
     printf '#!/bin/sh\ncat\n' > "$W/bin/strings"
     if [ "$CPF" = partial ]; then
-        printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in */config/config.xml) head -c 20 "$W/product/overlay/config/config.xml" > "$last"; echo "cp: write error: No space left on device" >&2; exit 1;; esac\nexec "%s" "$@"\n' "$(command -v cp)" | sed "s#\$W#$W#" > "$W/bin/cp"
+        printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in */config/config.xml|*/config/config.xml.new) head -c 20 "$W/product/overlay/config/config.xml" > "$last"; echo "cp: write error: No space left on device" >&2; exit 1;; esac\nexec "%s" "$@"\n' "$(command -v cp)" | sed "s#\$W#$W#" > "$W/bin/cp"
     else
-        printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in */config/config.xml) : > "$last"; exit 0;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$W/bin/cp"
+        printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in */config/config.xml|*/config/config.xml.new) : > "$last"; exit 0;; esac\nexec "%s" "$@"\n' "$(command -v cp)" > "$W/bin/cp"
     fi
     chmod 755 "$W/bin/unzip" "$W/bin/strings" "$W/bin/cp"
     # install_module sources customize.sh in a subshell of this shell: forget the cp path it remembers

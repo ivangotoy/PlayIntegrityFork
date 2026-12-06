@@ -12,6 +12,7 @@ fi
 MAGISK_WHITEOUT=false
 [ -f /data/adb/magisk/util_functions.sh ] && [ "$(grep MAGISK_VER_CODE /data/adb/magisk/util_functions.sh | cut -d= -f2)" -ge 28102 ] && MAGISK_WHITEOUT=true;
 
+NEWCFGS=
 LIST=$MODPATH/app_replace_list.txt
 [ -f "$MODPATH/custom.app_replace_list.txt" ] && LIST=$MODPATH/custom.app_replace_list.txt
 for APP in $(grep -v '^#' $LIST); do
@@ -53,11 +54,32 @@ for APP in $(grep -v '^#' $LIST); do
                         PKGNAME=$(unzip -p $APK AndroidManifest.xml | tr -d '\0' | grep -oE 'android.*overlay' | strings | tr -d '\n' | sed -e 's/^android//' -e 's/application//' -e 's;*http.*res/android;;' -e 's/manifest//' -e 's/overlay$//' | grep -oE '[[:alnum:].-_].*overlay' | cut -d\  -f2)
                         if [ "$PKGNAME" ] && grep -q "overlay package=\"$PKGNAME" $CFG; then
                             HIDECFG=$MODPATH$PREFIX$CFG
-                            if [ ! -f "$HIDECFG" ]; then
-                                mkdir -p $(dirname $HIDECFG)
-                                cp -af $CFG $HIDECFG && cmp -s $CFG $HIDECFG || { rm -f $HIDECFG; HIDECFG=; }
+                            # rebuilt on every run from $CFG (at boot the ROM's own: modules are mounted after post-fs-data),
+                            # once per config for all its entries; it replaces the copy after the loop when it differs
+                            # (entries the copy comments out stay so: hidden overlays stay hidden, also once off the list)
+                            OLDPKGS=
+                            case " $NEWCFGS " in
+                                *" $HIDECFG "*) ;;
+                                *)
+                                    mkdir -p "$(dirname "$HIDECFG")"
+                                    OLDPKGS=$(grep -o '<!-- overlay package="[^"]*"' "$HIDECFG" 2>/dev/null | cut -d'"' -f2)
+                                    if cp -af "$CFG" "$HIDECFG.new" && cmp -s "$CFG" "$HIDECFG.new"; then
+                                        NEWCFGS="$NEWCFGS $HIDECFG"
+                                    else
+                                        rm -f "$HIDECFG.new"
+                                    fi
+                                ;;
+                            esac
+                            if [ -f "$HIDECFG.new" ]; then
+                                # an entry left active (a form the edit does not match) would fail boot: keep the old copy then
+                                for P in $PKGNAME $OLDPKGS; do
+                                    sed -i 's;<overlay \(package="'"$P"'".*\) />;<!-- overlay \1 -->;' "$HIDECFG.new" \
+                                        && ! grep -qF "<overlay package=\"$P\"" "$HIDECFG.new" || { rm -f "$HIDECFG.new"; break; }
+                                done
+                                # an edit cut short (full disk) changes the line count
+                                [ -f "$HIDECFG.new" ] && [ "$(wc -l < "$CFG")" = "$(wc -l < "$HIDECFG.new")" ] || rm -f "$HIDECFG.new"
                             fi
-                            [ "$HIDECFG" ] && sed -i 's;<overlay \(package="'"$PKGNAME"'".*\) />;<!-- overlay \1 -->;' $HIDECFG
+                            [ -f "$HIDECFG" ] || [ -f "$HIDECFG.new" ] || HIDECFG=
                         fi
                     fi
                 fi
@@ -67,6 +89,14 @@ for APP in $(grep -v '^#' $LIST); do
             ui_print "! $(basename $APP .apk) ROM app disabled, please uninstall any user app versions/updates after next reboot"
             [ "$HIDECFG" ] && ui_print "!  + $PKGNAME entry commented out in copied overlay config"
         fi
+    fi
+done
+for HIDECFG in $NEWCFGS; do
+    [ -f "$HIDECFG.new" ] || continue
+    if cmp -s "$HIDECFG.new" "$HIDECFG"; then
+        rm -f "$HIDECFG.new"
+    else
+        mv -f "$HIDECFG.new" "$HIDECFG" || rm -f "$HIDECFG.new"
     fi
 done
 
