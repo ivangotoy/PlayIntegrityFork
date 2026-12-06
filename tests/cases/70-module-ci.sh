@@ -252,7 +252,8 @@ fi
 # test user may well be the build uid, and `kill -9 -1` would end this session): it logs the
 # argv, refuses any kill other than `kill -9 -1` or `kill -9 -- -1`, and lets the real kill parse
 # those operands with signal 0, which sends nothing (a kill that cannot parse them kills nothing
-# on the runner either).
+# on the runner either). That parse runs only with PIF_TEST_REAL_KILL=1; otherwise the stub logs it as
+# skipped and one skip line is counted.
 if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     skip "module-ci.sh build step (bash/git missing)"
 else
@@ -263,9 +264,12 @@ case " $* " in
     *" kill "*)
         echo "kill-requested $*" >> "$SETPRIV_LOG"
         while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
-        if [ "$#" -eq 3 ] && [ "$1 $2 $3" = "kill -9 -1" ]; then env kill -0 -1 >> "$SETPRIV_LOG" 2>&1
-        elif [ "$#" -eq 4 ] && [ "$1 $2 $3 $4" = "kill -9 -- -1" ]; then env kill -0 -- -1 >> "$SETPRIV_LOG" 2>&1
+        if [ "$#" -eq 3 ] && [ "$1 $2 $3" = "kill -9 -1" ]; then set -- -1
+        elif [ "$#" -eq 4 ] && [ "$1 $2 $3 $4" = "kill -9 -- -1" ]; then set -- -- -1
         else echo "kill-refused" >> "$SETPRIV_LOG"; exit 0; fi
+        # the operand parse runs a real kill (signal 0, pid -1): only when PIF_TEST_REAL_KILL=1
+        if [ "${PIF_TEST_REAL_KILL:-0}" != 1 ]; then echo "kill-parse-skipped" >> "$SETPRIV_LOG"; exit 0; fi
+        env kill -0 "$@" >> "$SETPRIV_LOG" 2>&1
         echo "kill-parse-rc $?" >> "$SETPRIV_LOG"; exit 0 ;;
 esac
 while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
@@ -302,7 +306,8 @@ EOF
         else _want=0; grep -qx "==> build done" "$_b/out.log" && _res=done || _res=missing; fi
         if [ "$([ "$_rc" = 0 ] && echo 0 || echo 1)" = "$_want" ] && [ "$_res" != missing ] \
             && ! grep -q "unbound variable" "$_b/out.log" && grep -qx 'kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1' "$_b/setpriv.log" \
-            && grep -qx 'kill-parse-rc 0' "$_b/setpriv.log"; then
+            && { grep -qx 'kill-parse-rc 0' "$_b/setpriv.log" \
+                || { [ "${PIF_TEST_REAL_KILL:-0}" != 1 ] && grep -qx 'kill-parse-skipped' "$_b/setpriv.log"; }; }; then
             ok "module-ci.sh build step $1: exit as expected, build user's processes killed"
         else
             bad "module-ci.sh build step $1 (rc=$_rc, $_res, kill log: $(tr '\n' ' ' < "$_b/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
@@ -310,6 +315,8 @@ EOF
     }
     build_step ok
     build_step failed
+    [ "${PIF_TEST_REAL_KILL:-0}" = 1 ] \
+        || skip "module-ci.sh build step: real kill operand parse (kill -0 -1; set PIF_TEST_REAL_KILL=1 to run)"
 
     # results the build user left in $OUT (b9d425f): root uses only a real $OUT directory and, per
     # name, nothing or a regular file. Each link target lives outside the work tree and must keep

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Offline test suite: declared checks plus stub-driven runs of the real module scripts.
 # Usage: sh tests/run.sh   (TEST_SH selects the shell for module scripts, default sh)
+# PIF_TEST_REAL_KILL=1 also runs the checks that send real signals (05-runner: kill -INT/-TERM to
+# itself; 70-module-ci: kill -0 -1 operand parse); off by default, each counted as a skip.
 # Scratch goes under $TMPDIR. Nothing under module/ is created or changed.
 
 ROOT="$(cd -P "$(dirname "$0")/.." && pwd)"

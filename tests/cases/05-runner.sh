@@ -2,6 +2,10 @@
 # scratch dir; it does not go on with the next case. A copy of run.sh runs two cases: the first
 # signals the runner, the second would leave a marker.
 
+# The signals are real (kill -INT/-TERM $$): run only when PIF_TEST_REAL_KILL=1 (the owner's own runs).
+if [ "${PIF_TEST_REAL_KILL:-0}" != 1 ]; then
+    skip "runner: INT and TERM stop the run (sends real signals; set PIF_TEST_REAL_KILL=1 to run)"
+else
 for sig in INT TERM; do
     # a signal ignored when the suite started (SIGINT for a background job of a script) cannot be
     # trapped by any shell started from here, run.sh included: such a run is not stopped by it either
@@ -18,3 +22,5 @@ for sig in INT TERM; do
     check "runner: $sig: the next case does not run" test ! -e "$RR/b-ran"
     check "runner: $sig: scratch dir removed" test -z "$(ls -A "$RR/tmp")"
 done
+fi
+
