@@ -115,7 +115,7 @@ EOF
 #!/bin/sh
 echo root
 EOF
-    for c in killall pm am setfattr ksud su; do
+    for c in killall pkill pm am setfattr ksud su; do
         printf '#!/bin/sh\necho "%s $*" >> "$STUB_LOG"\nexit 0\n' "$c" > "$B/$c"
     done
     cat > "$B/mknod" <<'EOF'

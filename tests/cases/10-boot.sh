@@ -73,7 +73,13 @@ setprop ro.boot.verifiedbootstate orange
 echo 0 > "$W/sys/fs/selinux/enforce"
 echo x > "$W/sys/fs/selinux/policy"
 chmod 644 "$W/sys/fs/selinux/enforce" "$W/sys/fs/selinux/policy"
-"$TEST_SH" "$MOD/service.sh" > "$W/out" 2>&1 &
+# its output goes through a FIFO: the reader sees EOF only once service.sh and the late part it leaves
+# running in the background have both exited, so the case can wait for that part without killing it
+mkfifo "$W/svc.fifo"
+check "service.sh case: its output goes through a FIFO" test -p "$W/svc.fifo"
+{ cat "$W/svc.fifo" > "$W/out" && : > "$W/svc.eof"; } &
+SVC_READER=$!
+"$TEST_SH" "$MOD/service.sh" > "$W/svc.fifo" 2>&1 &
 SVC=$!
 i=0; while kill -0 "$SVC" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
 check "service.sh returns without waiting for boot" sh -c '! kill -0 "$1" 2>/dev/null' - "$SVC"
@@ -82,8 +88,12 @@ check "ro.boot.selinux reset" test "$(prop ro.boot.selinux)" = enforcing
 check "ro.build.selinux deleted" sh -c '! grep -q "^ro.build.selinux=" "$1"' - "$W/props"
 check "selinux enforce node hidden" test "$(ls -l "$W/sys/fs/selinux/enforce" | cut -c1-10)" = "-rw-r-----"
 check "late prop untouched before boot_completed" test "$(prop ro.boot.verifiedbootstate)" = orange
+check "service.sh: its late background part still runs before boot_completed" test ! -e "$W/svc.eof"
 sed -i 's/^sys.boot_completed=0$/sys.boot_completed=1/' "$W/props"
 i=0; while ! grep -q -- "--compact" "$W/calls.log" && [ "$i" -lt 50 ]; do sleep 0.2; i=$((i + 1)); done
 check "late props set after boot_completed" test "$(prop ro.boot.verifiedbootstate)" = green
 check "property area compacted" grep -q -- "resetprop --compact" "$W/calls.log"
-command -v pkill >/dev/null 2>&1 && pkill -f "$W/" 2>/dev/null
+i=0; while [ ! -e "$W/svc.eof" ] && [ "$i" -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+check "service.sh: its late background part ends by itself after boot_completed" test -e "$W/svc.eof"
+[ -e "$W/svc.eof" ] && wait "$SVC_READER" "$SVC" 2>/dev/null
+check "service.sh case: nothing stopped by pkill or killall" sh -c '! grep -qE "^(pkill|killall) " "$1"' - "$W/calls.log"
