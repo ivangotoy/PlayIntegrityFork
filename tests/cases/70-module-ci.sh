@@ -124,6 +124,13 @@ STUB
     check "uploaded zip points updateJson at the forge" sh -c 'unzip -p "$1" module.prop | grep -qx "updateJson=$2"' - "$W/state/asset.zip" "file://$F/$R/raw/branch/main/.forgejo/update.json"
     check "API calls were made" grep -q '^curl .*/api/v1/' "$W/argv.log"
     check "token never appears in curl/git argv" sh -c '! grep -qF "$1" "$2"' - "$TOKEN" "$W/argv.log"
+    # a build result the release step cannot read (a source file of one line: read hits its end under
+    # set -e) stops the release with a message that names the line, not silently
+    printf '%s\n' "$BASE" > "$W/build/.ci-out/src"
+    (cd "$W/run" && SERVER_URL="file://$F" REPOSITORY="$R" BASE_SHA="$BASE" RELEASE_TOKEN="$TOKEN" RUN_NUMBER=6 \
+        bash "$ROOT/.forgejo/module-ci.sh" release "$W/build") > "$W/short-src.out" 2>&1
+    check "one-line build source file: release fails" test "$?" -ne 0
+    check "one-line build source file: the stopping line is named" grep -q "^ERROR: line [0-9][0-9]* exited 1$" "$W/short-src.out"
 
     # the published update.json (at the dispatched commit) already holds the code this build would get:
     # the release goes one above it, in the zip, the release text and update.json
