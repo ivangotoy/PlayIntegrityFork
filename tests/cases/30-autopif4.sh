@@ -123,6 +123,19 @@ check "odd image host: nc gets no extra arguments" sh -c '! grep "^nc " "$1" | g
 check "odd image host: config installed" test -f "$MOD/custom.pif.prop"
 check "plain image host still probed with nc" sh -c 'grep -q -x "nc dl.example.invalid 80" "$1"' - "$CASE_FIRST_LOG"
 
+# the image headers of an earlier run (another build, its own Last-Modified) are not reused when this
+# run cannot probe the image with nc: the wget --spider fallback fetches this build's headers
+new_root
+mkdir -p "$W/fix" && cp "$ROOT"/tests/fixtures/autopif4/* "$W/fix/"
+sed -i 's;"https://dl.example.invalid/;"https://dl.example.invalid -x extra/;' "$W/fix/station-zzdev_beta.json"
+write_fetch_stubs "$W/fix"
+mkdir -p "$MOD/autopif4"
+printf 'HTTP/1.1 200 OK\nLast-Modified: Mon, 01 Jan 2024 10:00:00 GMT\n' > "$MOD/autopif4/PIXEL_ZIP_HEADERS"
+run_autopif
+check "earlier run's image headers: autopif4 exits 0" test "$?" -eq 0
+check "earlier run's image headers: not reused, wget --spider fallback used" sh -c 'grep "^wget" "$1" | grep -q -- --spider' - "$W/calls.log"
+check "earlier run's image headers: their date not written" sh -c '! grep -q "Canary Released: 2024-01-01" "$1"' - "$MOD/custom.pif.prop"
+
 # an image server that accepts the HEAD probe and never answers does not hold autopif4: the probe is
 # cut off (the real timeout command runs a stub nc that hangs) and the wget --spider fallback is used
 new_root

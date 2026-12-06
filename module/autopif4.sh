@@ -137,6 +137,7 @@ FI_PATH="/$(echo "$FI" | sed 's;^.*://\(.*\)$;\1;' | cut -d/ -f2-)";
 case "$FI_HOST" in
   -*|*[!A-Za-z0-9.-]*) FI_HOST="";;
 esac;
+rm -f PIXEL_ZIP_HEADERS;
 if [ "$FI" -a "$FI_HOST" -a "$FI_PATH" ]; then
   timeout 10 nc "$FI_HOST" 80 <<EOF | tr -d '\r' > PIXEL_ZIP_HEADERS;
 HEAD $FI_PATH HTTP/1.1
