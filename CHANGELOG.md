@@ -22,6 +22,7 @@
 - Fix the module update to stop when restoring the existing config files fails instead of installing cut-off copies
 - Fix a cut-off copy of a ROM overlay config to be removed and copied again on the next boot
 - Include upstream Action change to support KsuWebUI-SN and open WebUI X in its existing process
+- Fix autopif4 to not date a new print with the release date saved by an earlier run when the Factory Image cannot be probed
 
 ## Custom Fork v18
 
