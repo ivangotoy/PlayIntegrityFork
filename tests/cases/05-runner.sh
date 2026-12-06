@@ -11,7 +11,7 @@ for sig in INT TERM; do
     # trapped by any shell started from here, run.sh included: such a run is not stopped by it either
     sh -c "trap 'exit 7' $sig; kill -$sig \$\$; exit 0" > /dev/null 2>&1
     if [ "$?" -ne 7 ]; then skip "runner: $sig is ignored in this run (inherited), run.sh cannot trap it"; continue; fi
-    RR="$(mktemp -d "$WORK/case.XXXXXX")"
+    case_dir RR
     mkdir -p "$RR/tests/cases" "$RR/tmp"
     cp "$ROOT/tests/run.sh" "$ROOT/tests/lib.sh" "$RR/tests/"
     printf 'kill -%s $$\n' "$sig" > "$RR/tests/cases/a.sh"
@@ -24,3 +24,22 @@ for sig in INT TERM; do
 done
 fi
 
+# a case directory that mktemp cannot create stops the run loudly: no case goes on with an empty path
+# (which would put its fake root, rm -rf targets and kill patterns at / or the current directory).
+# A copy of run.sh runs one case whose new_root gets a mktemp that fails for case directories only.
+# (MK is made directly under WORK: run.sh already stops when WORK cannot be made)
+MK="$WORK/mktemp-fail"
+mkdir -p "$MK/tests/cases" "$MK/tmp" "$MK/bin" "$MK/cwd"
+cp "$ROOT/tests/run.sh" "$ROOT/tests/lib.sh" "$MK/tests/"
+printf '#!/bin/sh\ncase "$*" in *case.XXXXXX*) exit 1;; esac\nexec "%s" "$@"\n' "$(command -v mktemp)" > "$MK/bin/mktemp"
+# mkdir refuses (and logs) any path outside MK, so a case going on with an empty path creates nothing at /
+printf '#!/bin/sh\nfor a in "$@"; do case "$a" in -*|"%s"/*) ;; *) echo "$a" >> "%s/outside"; exit 1;; esac; done\nexec "%s" "$@"\n' "$MK" "$MK" "$(command -v mkdir)" > "$MK/bin/mkdir"
+chmod 755 "$MK/bin/mktemp" "$MK/bin/mkdir"
+printf 'new_root\n: > "%s/case-went-on"\necho "W=[$W]"\n' "$MK" > "$MK/tests/cases/a.sh"
+(cd "$MK/cwd" && PATH="$MK/bin:$PATH" TMPDIR="$MK/tmp" sh "$MK/tests/run.sh") > "$MK/out" 2>&1
+mk_rc=$?
+check "runner: failed mktemp for a case dir stops the run (rc=$mk_rc)" test "$mk_rc" -ne 0
+check "runner: failed mktemp: the case does not go on with an empty path" test ! -e "$MK/case-went-on"
+check "runner: failed mktemp: reported as a failure" grep -q '^FAIL - .*mktemp -d under .* failed: run stopped' "$MK/out"
+check "runner: failed mktemp: no directory made outside the work area" test ! -e "$MK/outside"
+check "runner: failed mktemp: nothing created in the current directory" test -z "$(ls -A "$MK/cwd")"

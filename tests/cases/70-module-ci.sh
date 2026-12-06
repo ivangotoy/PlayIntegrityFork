@@ -195,7 +195,7 @@ fi
 if ! command -v bash >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
     skip "module-ci.sh release cleanup (bash/python3 missing)"
 else
-    RW="$(mktemp -d "$WORK/case.XXXXXX")"; mkdir -p "$RW/bin"
+    case_dir RW; mkdir -p "$RW/bin"
     {
         echo 'set -euo pipefail'
         echo 'API=https://forge.invalid/api/v1/repos/example/mod RELEASE_ID=7 PUBLISHED=0 SRC_SHA=0123456789abcdef0123456789abcdef01234567'
@@ -257,7 +257,7 @@ fi
 if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     skip "module-ci.sh build step (bash/git missing)"
 else
-    BW="$(mktemp -d "$WORK/case.XXXXXX")"; mkdir -p "$BW/bin"
+    case_dir BW; mkdir -p "$BW/bin"
     cat > "$BW/bin/setpriv" <<'EOF'
 #!/bin/sh
 case " $* " in

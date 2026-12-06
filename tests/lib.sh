@@ -20,10 +20,25 @@ check() {
 has_line() { grep -qxF -- "$2" "$1" 2>/dev/null; }
 has_text() { grep -qF -- "$2" "$1" 2>/dev/null; }
 
+# stop_run <reason>: a failed setup step ends the whole run loudly (cases are sourced into one shell,
+# so a helper cannot end only its case); the EXIT trap of run.sh still removes WORK
+stop_run() {
+    bad "$1: run stopped"
+    echo "# pass $PASS fail $FAIL skip $SKIP"
+    exit 1
+}
+
+# case_dir <var>: a new directory under WORK (physical path) in <var>. A failed mktemp stops the run:
+# an empty path would turn "$var/..." into paths at / for the mkdir, rm and writes that follow.
+case_dir() {
+    _cd="$(mktemp -d "$WORK/case.XXXXXX")" && _cd="$(cd -P "$_cd" && pwd)" && [ -n "$_cd" ] && [ -d "$_cd" ] \
+        || stop_run "mktemp -d under $WORK failed"
+    eval "$1=\$_cd"
+}
+
 # new_root: fresh fake device root in $W, module copied to $MOD, stubs in $W/bin
 new_root() {
-    W="$(mktemp -d "$WORK/case.XXXXXX")"
-    W="$(cd -P "$W" && pwd)"
+    case_dir W
     MOD="$W/data/adb/modules/playintegrityfork"
     mkdir -p "$W/bin" "$MOD" "$W/data/adb/magisk" "$W/data/data/com.google.android.gms" \
         "$W/data/system" "$W/sys/fs/selinux" "$W/dev"
