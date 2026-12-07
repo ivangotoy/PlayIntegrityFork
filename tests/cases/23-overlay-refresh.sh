@@ -160,3 +160,25 @@ printf '<config>\n<overlay package="zz.overlay.pkg" priority="5"/>\n<overlay pac
 od2_boot "$MOD"
 check "overlay refresh (entry not commentable): old copy kept whole" cmp -s "$COPY" "$W/copy.before"
 check "overlay refresh (entry not commentable): no temp file left" test ! -e "$COPY.new"
+
+# two listed overlays share one ROM config; the old copy has no entry for the first one (the ROM added
+# it in an update). The copy for the first overlay fails, the one for the second would succeed: the
+# config counts as tried, so no candidate is built that leaves the first overlay's new entry active
+# while that overlay is hidden; the old copy stays, and the next boot rebuilds it with both commented
+od2_root
+printf '%s\n' "$W/product/overlay/ZzOverlay" "$W/product/overlay/ZzTwo" > "$MOD/custom.app_replace_list.txt"
+printf '<config>\n<overlay package="zz.two.pkg" priority="2" />\n<overlay package="zz.other.pkg" priority="3" />\n</config>\n' > "$ROMCFG"
+od2_boot "$MOD"
+check "overlay refresh (first copy fails): first boot comments out the listed overlay in the config" grep -qxF '<!-- overlay package="zz.two.pkg" priority="2" -->' "$COPY"
+cp "$COPY" "$W/copy.before"; pin "$COPY"
+printf '<config>\n<overlay package="zz.overlay.pkg" priority="1" />\n<overlay package="zz.two.pkg" priority="2" />\n<overlay package="zz.other.pkg" priority="3" />\n</config>\n' > "$ROMCFG"
+printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in */config/config.xml.new) if [ ! -e "%s/cp.failed" ]; then : > "%s/cp.failed"; head -c 20 "%s" > "$last"; echo "cp: write error: No space left on device" >&2; exit 1; fi;; esac\nexec "%s" "$@"\n' "$W" "$W" "$ROMCFG" "$(command -v cp)" > "$W/bin/cp"
+chmod 755 "$W/bin/cp"
+od2_boot "$MOD"
+rm -f "$W/bin/cp"
+check "overlay refresh (first copy fails): the stub failed one copy" test -e "$W/cp.failed"
+check "overlay refresh (first copy fails): no active entry for the hidden first overlay" sh -c '! grep -qF "<overlay package=\"zz.overlay.pkg\"" "$1"' - "$COPY"
+check "overlay refresh (first copy fails): old copy kept (same file)" same "$COPY"
+check "overlay refresh (first copy fails): no temp file left" test ! -e "$COPY.new"
+od2_boot "$MOD"
+check "overlay refresh (first copy fails): next boot comments out both" sh -c 'grep -qxF "<!-- overlay package=\"zz.overlay.pkg\" priority=\"1\" -->" "$1" && grep -qxF "<!-- overlay package=\"zz.two.pkg\" priority=\"2\" -->" "$1" && grep -qxF "<overlay package=\"zz.other.pkg\" priority=\"3\" />" "$1"' - "$COPY"

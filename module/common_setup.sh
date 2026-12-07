@@ -61,13 +61,12 @@ for APP in $(grep -v '^#' $LIST); do
                             case " $NEWCFGS " in
                                 *" $HIDECFG "*) ;;
                                 *)
+                                    # tried once per run: after a failed copy a later entry must not build a
+                                    # candidate that leaves this entry active
+                                    NEWCFGS="$NEWCFGS $HIDECFG"
                                     mkdir -p "$(dirname "$HIDECFG")"
                                     OLDPKGS=$(grep -o '<!-- overlay package="[^"]*"' "$HIDECFG" 2>/dev/null | cut -d'"' -f2)
-                                    if cp -af "$CFG" "$HIDECFG.new" && cmp -s "$CFG" "$HIDECFG.new"; then
-                                        NEWCFGS="$NEWCFGS $HIDECFG"
-                                    else
-                                        rm -f "$HIDECFG.new"
-                                    fi
+                                    cp -af "$CFG" "$HIDECFG.new" && cmp -s "$CFG" "$HIDECFG.new" || rm -f "$HIDECFG.new"
                                 ;;
                             esac
                             if [ -f "$HIDECFG.new" ]; then
