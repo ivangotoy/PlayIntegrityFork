@@ -219,7 +219,31 @@ check "overlay message (shared copy dropped by a later overlay): no copy kept" t
 check "overlay message (shared copy dropped by a later overlay): no commented-out message" sh -c '! grep -q "entry commented out" "$1"' - "$W/install.out"
 od2_msg " "
 if ( eval '[[ x = x ]]' ) 2>/dev/null; then
-    check "overlay message (both entries commented out): a message for each" sh -c 'grep -qx "!  + zz.overlay.pkg entry commented out in copied overlay config" "$1" && grep -qx "!  + zz.two.pkg entry commented out in copied overlay config" "$1"' - "$W/install.out"
+    printf '%s\n' "! ZzOverlay ROM app disabled, please uninstall any user app versions/updates after next reboot" \
+        "!  + zz.overlay.pkg entry commented out in copied overlay config" \
+        "! ZzTwo ROM app disabled, please uninstall any user app versions/updates after next reboot" \
+        "!  + zz.two.pkg entry commented out in copied overlay config" > "$W/msgs.want"
+    grep -E 'ROM app disabled|entry commented out' "$W/install.out" > "$W/msgs.got"
+    check "overlay message (both entries commented out): a message for each, each under its app line" cmp -s "$W/msgs.want" "$W/msgs.got"
 else
     check "overlay message (both entries commented out): none printed by a runner sh without [[" sh -c '! grep -q "entry commented out" "$1"' - "$W/install.out"
 fi
+
+# install: the new copy comments the entry out but moving it over the old copy fails, so the old copy
+# (without the entry) stays: no message for it
+od2_root
+mkdir -p "$(dirname "$COPY")"
+printf '<config>\n<overlay package="zz.other.pkg" priority="2" />\n</config>\n' > "$COPY"
+cp "$COPY" "$W/copy.before"
+NEW="$W/data/adb/modules_update/playintegrityfork"
+mkdir -p "$NEW" && cp -a "$MOD/." "$NEW/" && rm -rf "$NEW/system"
+mkdir -p "$(dirname "$NEW/system$ROMCFG")" && cp "$COPY" "$NEW/system$ROMCFG"
+printf '#!/bin/sh\nfor a in "$@"; do last="$a"; done\ncase "$last" in */config/config.xml) echo "mv: cannot move: No space left on device" >&2; exit 1;; esac\nexec "%s" "$@"\n' "$(command -v mv)" > "$W/bin/mv"
+chmod 755 "$W/bin/mv"
+sed -i 's/^sys.boot_completed=0$/sys.boot_completed=1/' "$W/props"
+# install_module sources customize.sh in a subshell of this shell: forget the mv path it remembers
+hash -r 2>/dev/null
+install_module "$NEW"
+rm -f "$W/bin/mv"; hash -r 2>/dev/null
+check "overlay message (move of the new copy fails): old copy kept" cmp -s "$NEW/system$ROMCFG" "$W/copy.before"
+check "overlay message (move of the new copy fails): no commented-out message" sh -c '! grep -q "entry commented out" "$1"' - "$W/install.out"
