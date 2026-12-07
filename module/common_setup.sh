@@ -78,7 +78,9 @@ for APP in $(grep -v '^#' $LIST); do
                                 # an edit cut short (full disk) changes the line count
                                 [ -f "$HIDECFG.new" ] && [ "$(wc -l < "$CFG")" = "$(wc -l < "$HIDECFG.new")" ] || rm -f "$HIDECFG.new"
                             fi
-                            [ -f "$HIDECFG" ] || [ -f "$HIDECFG.new" ] || HIDECFG=
+                            # the message below only when the copy as it stands now (new, else old) comments the entry out
+                            CFGNOW=$HIDECFG.new; [ -f "$CFGNOW" ] || CFGNOW=$HIDECFG
+                            grep -qF "<!-- overlay package=\"$PKGNAME\"" "$CFGNOW" 2>/dev/null || HIDECFG=
                         fi
                     fi
                 fi

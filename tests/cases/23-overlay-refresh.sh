@@ -182,3 +182,20 @@ check "overlay refresh (first copy fails): old copy kept (same file)" same "$COP
 check "overlay refresh (first copy fails): no temp file left" test ! -e "$COPY.new"
 od2_boot "$MOD"
 check "overlay refresh (first copy fails): next boot comments out both" sh -c 'grep -qxF "<!-- overlay package=\"zz.overlay.pkg\" priority=\"1\" -->" "$1" && grep -qxF "<!-- overlay package=\"zz.two.pkg\" priority=\"2\" -->" "$1" && grep -qxF "<overlay package=\"zz.other.pkg\" priority=\"3\" />" "$1"' - "$COPY"
+
+# install: the "entry commented out" message is printed only when the copy the module keeps comments
+# that entry out. Here the old copy has no entry for the overlay (the ROM added it later) and the new
+# entry is in a form the comment-out does not match, so the old copy stays and no such message is shown
+# (a runner sh without [[, such as dash, prints no message at all: the check holds there too)
+od2_root
+mkdir -p "$(dirname "$COPY")"
+printf '<config>\n<overlay package="zz.other.pkg" priority="2" />\n</config>\n' > "$COPY"
+cp "$COPY" "$W/copy.before"
+printf '<config>\n<overlay package="zz.overlay.pkg" priority="5"/>\n<overlay package="zz.other.pkg" priority="2" />\n</config>\n' > "$ROMCFG"
+NEW="$W/data/adb/modules_update/playintegrityfork"
+mkdir -p "$NEW" && cp -a "$MOD/." "$NEW/" && rm -rf "$NEW/system"
+# od2_root set sys.boot_completed=0 (boot): installs run after boot, where ui_print prints
+sed -i 's/^sys.boot_completed=0$/sys.boot_completed=1/' "$W/props"
+install_module "$NEW"
+check "overlay message (copy kept without the entry): kept copy unchanged" cmp -s "$NEW/system$ROMCFG" "$W/copy.before"
+check "overlay message (copy kept without the entry): no commented-out message" sh -c '! grep -q "zz.overlay.pkg entry commented out" "$1"' - "$W/install.out"
