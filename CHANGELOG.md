@@ -26,6 +26,7 @@
 - Fix the copied ROM overlay config to be rebuilt from the ROM's current config on every boot, so a ROM update no longer leaves an outdated copy in place
 - Fix the overlay config rebuild to keep the previous copy when copying the ROM's config fails for one hidden overlay, instead of rebuilding it for another overlay in the same config with the first one's entry left active
 - Fix the install message about a commented-out overlay config entry to be shown only when the copied config really comments that entry out
+- Fix that install message to be shown only for the overlay config copy the module keeps, also when another hidden overlay in the same config stops the new copy from being used
 
 ## Custom Fork v18
 
