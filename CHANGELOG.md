@@ -24,6 +24,8 @@
 - Include upstream Action change to support KsuWebUI-SN and open WebUI X in its existing process
 - Fix autopif4 to not date a new print with the release date saved by an earlier run when the Factory Image cannot be probed
 - Fix the copied ROM overlay config to be rebuilt from the ROM's current config on every boot, so a ROM update no longer leaves an outdated copy in place
+- Fix the overlay config rebuild to keep the previous copy when copying the ROM's config fails for one hidden overlay, instead of rebuilding it for another overlay in the same config with the first one's entry left active
+- Fix the install message about a commented-out overlay config entry to be shown only when the copied config really comments that entry out
 
 ## Custom Fork v18
 
