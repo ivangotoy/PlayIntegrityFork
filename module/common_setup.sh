@@ -12,7 +12,7 @@ fi
 MAGISK_WHITEOUT=false
 [ -f /data/adb/magisk/util_functions.sh ] && [ "$(grep MAGISK_VER_CODE /data/adb/magisk/util_functions.sh | cut -d= -f2)" -ge 28102 ] && MAGISK_WHITEOUT=true;
 
-NEWCFGS=
+NEWCFGS=; MSGS=
 LIST=$MODPATH/app_replace_list.txt
 [ -f "$MODPATH/custom.app_replace_list.txt" ] && LIST=$MODPATH/custom.app_replace_list.txt
 for APP in $(grep -v '^#' $LIST); do
@@ -78,17 +78,18 @@ for APP in $(grep -v '^#' $LIST); do
                                 # an edit cut short (full disk) changes the line count
                                 [ -f "$HIDECFG.new" ] && [ "$(wc -l < "$CFG")" = "$(wc -l < "$HIDECFG.new")" ] || rm -f "$HIDECFG.new"
                             fi
-                            # the message below only when the copy as it stands now (new, else old) comments the entry out
-                            CFGNOW=$HIDECFG.new; [ -f "$CFGNOW" ] || CFGNOW=$HIDECFG
-                            grep -qF "<!-- overlay package=\"$PKGNAME\"" "$CFGNOW" 2>/dev/null || HIDECFG=
                         fi
                     fi
                 fi
             ;;
         esac
+        # messages are printed in order after the copies below are final: a later overlay of the same
+        # config can still drop the new copy (or a move can fail), so its entry line is decided then
         if [[ -d "$APP" || "$APP" = *".apk" ]]; then
-            ui_print "! $(basename $APP .apk) ROM app disabled, please uninstall any user app versions/updates after next reboot"
-            [ "$HIDECFG" ] && ui_print "!  + $PKGNAME entry commented out in copied overlay config"
+            MSGS="$MSGS
+! $(basename $APP .apk) ROM app disabled, please uninstall any user app versions/updates after next reboot"
+            [ "$HIDECFG" ] && MSGS="$MSGS
++ $HIDECFG $PKGNAME"
         fi
     fi
 done
@@ -99,6 +100,14 @@ for HIDECFG in $NEWCFGS; do
     else
         mv -f "$HIDECFG.new" "$HIDECFG" || rm -f "$HIDECFG.new"
     fi
+done
+# an entry's message only when the copy the module keeps comments that entry out
+printf '%s\n' "$MSGS" | while IFS= read -r MSG; do
+    case $MSG in
+        "+ "*) MSG=${MSG#+ }; grep -qF "<!-- overlay package=\"${MSG#* }\"" "${MSG%% *}" 2>/dev/null \
+            && ui_print "!  + ${MSG#* } entry commented out in copied overlay config";;
+        ?*) ui_print "$MSG";;
+    esac
 done
 
 if ! $SKIPPERSISTPROP; then

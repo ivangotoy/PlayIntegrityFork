@@ -199,3 +199,27 @@ sed -i 's/^sys.boot_completed=0$/sys.boot_completed=1/' "$W/props"
 install_module "$NEW"
 check "overlay message (copy kept without the entry): kept copy unchanged" cmp -s "$NEW/system$ROMCFG" "$W/copy.before"
 check "overlay message (copy kept without the entry): no commented-out message" sh -c '! grep -q "zz.overlay.pkg entry commented out" "$1"' - "$W/install.out"
+
+# install: the message is decided by the copy the module keeps after every listed overlay of the config
+# was handled. Two listed overlays share one config and there is no old copy: the first entry can be
+# commented out, the second (a "/>" form) cannot, so the second drops the shared new copy and no copy
+# is kept; the first overlay's message must not be printed for a copy that does not exist. With both
+# entries commentable both messages are printed (a runner sh without [[, such as dash, prints none).
+od2_msg() {
+    od2_root
+    printf '%s\n' "$W/product/overlay/ZzOverlay" "$W/product/overlay/ZzTwo" > "$MOD/custom.app_replace_list.txt"
+    printf '<config>\n<overlay package="zz.overlay.pkg" priority="1" />\n<overlay package="zz.two.pkg" priority="2"%s/>\n<overlay package="zz.other.pkg" priority="3" />\n</config>\n' "$1" > "$ROMCFG"
+    NEW="$W/data/adb/modules_update/playintegrityfork"
+    mkdir -p "$NEW" && cp -a "$MOD/." "$NEW/" && rm -rf "$NEW/system"
+    sed -i 's/^sys.boot_completed=0$/sys.boot_completed=1/' "$W/props"
+    install_module "$NEW"
+}
+od2_msg ""
+check "overlay message (shared copy dropped by a later overlay): no copy kept" test ! -e "$NEW/system$ROMCFG"
+check "overlay message (shared copy dropped by a later overlay): no commented-out message" sh -c '! grep -q "entry commented out" "$1"' - "$W/install.out"
+od2_msg " "
+if ( eval '[[ x = x ]]' ) 2>/dev/null; then
+    check "overlay message (both entries commented out): a message for each" sh -c 'grep -qx "!  + zz.overlay.pkg entry commented out in copied overlay config" "$1" && grep -qx "!  + zz.two.pkg entry commented out in copied overlay config" "$1"' - "$W/install.out"
+else
+    check "overlay message (both entries commented out): none printed by a runner sh without [[" sh -c '! grep -q "entry commented out" "$1"' - "$W/install.out"
+fi
