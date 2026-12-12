@@ -155,6 +155,15 @@ setprop ro.product.model "Pixel Test Local"
 check "action.sh exits 0" test "$?" -eq 0
 check "action.sh matched device model" has_line "$MOD/custom.pif.prop" "MODEL=Pixel Test Local"
 check "action.sh reports done" has_text "$W/action.out" "Done!"
+# with skipmatchdevice the device list's model is used, not this device's
+new_root
+write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
+setprop ro.product.device zzdev
+setprop ro.product.model "Pixel Test Local"
+: > "$MOD/skipmatchdevice"
+(cd "$MOD" && USER=root HOME=/ "$TEST_SH" "$MOD/action.sh") > "$W/action.out" 2>&1
+check "action.sh with skipmatchdevice exits 0" test "$?" -eq 0
+check "action.sh with skipmatchdevice: model from the device list" has_line "$MOD/custom.pif.prop" "MODEL=Pixel Test"
 
 # autopif4.sh's own writes that fail (a full disk) install nothing: the live config stays as it was and
 # the Play processes are not killed. The stub fails like tee on a full disk (file left empty, exit 1);
