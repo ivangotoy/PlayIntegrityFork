@@ -155,6 +155,34 @@ setprop ro.product.model "Pixel Test Local"
 check "action.sh exits 0" test "$?" -eq 0
 check "action.sh matched device model" has_line "$MOD/custom.pif.prop" "MODEL=Pixel Test Local"
 check "action.sh reports done" has_text "$W/action.out" "Done!"
+# -m on a listed device whose own build info has no Canary build: autopif4 retries with a random
+# device of the list (here the only one), whose model then comes from the list. The wget wrapper
+# serves a station answer without a Canary build first and the fixture's answer after that.
+new_root
+mkdir -p "$W/fix" && cp "$ROOT"/tests/fixtures/autopif4/* "$W/fix/"
+sed 's/"canary": true/"canary": false/' "$W/fix/station-zzdev_beta.json" > "$W/station-nocanary.json"
+cp "$W/fix/station-zzdev_beta.json" "$W/station-good.json"
+write_fetch_stubs "$W/fix"
+mv "$W/bin/wget" "$W/bin/wget.stub"
+cat > "$W/bin/wget" <<EOF
+#!/bin/sh
+case "\$*" in
+    *content-flashstation-pa.googleapis.com*)
+        if [ -e "$W/station.served" ]; then cp "$W/station-good.json" "$W/fix/station-zzdev_beta.json"; echo good >> "$W/station.served"
+        else cp "$W/station-nocanary.json" "$W/fix/station-zzdev_beta.json"; echo nocanary >> "$W/station.served"; fi ;;
+esac
+exec "$W/bin/wget.stub" "\$@"
+EOF
+chmod 755 "$W/bin/wget"
+setprop ro.product.device zzdev
+setprop ro.product.model "Pixel Test Local"
+run_autopif -m
+check "no Canary build for this device (-m): autopif4 exits 0" test "$?" -eq 0
+check "no Canary build for this device (-m): no Canary answer served, then the fixture's" test "$(tr '\n' ' ' < "$W/station.served")" = "nocanary good "
+check "no Canary build for this device (-m): retried with a random device" has_text "$W/autopif.out" "Retrying with random Pixel Beta device"
+check "no Canary build for this device (-m): model from the device list" has_line "$MOD/custom.pif.prop" "MODEL=Pixel Test"
+check "no Canary build for this device (-m): build info from the retry" has_line "$MOD/custom.pif.prop" "FINGERPRINT=google/zzdev_beta/zzdev:CANARY/ZZ1A.250101.001/1234567:user/release-keys"
+
 # with skipmatchdevice the device list's model is used, not this device's
 new_root
 write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
