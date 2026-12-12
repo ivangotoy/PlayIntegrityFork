@@ -40,3 +40,36 @@ check "Tricky Store update: autopif4 exits 0" test "$?" -eq 0
 check "Tricky Store update: value updated" has_line "$TSF" "all=2025-01-05"
 check "Tricky Store update: mode kept" test "$(ls -l "$TSF" | cut -c1-10)" = "-rw-------"
 check "Tricky Store update: no temp file left" test ! -e "$TSF.new"
+# the formats of security_patch.txt: ts_variant <label> <file in modules/tricky_store or -> <old
+# content (printf %b)> <new content (printf %b)>. The file ends in a newline; trailing empty
+# lines are not compared (busybox sed's '$a\' appends one, toybox and GNU sed append none).
+ts_trim() { awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] == "") n--; for (i = 1; i <= n; i++) print l[i] }' "$1"; }
+ts_variant() {
+    ts_root
+    [ "$2" = - ] || { mkdir -p "$W/data/adb/modules/tricky_store"; : > "$W/data/adb/modules/tricky_store/$2"; }
+    printf %b "$3" > "$TSF"; printf %b "$4" > "$W/ts.want"
+    run_autopif
+    check "security_patch.txt, $1: autopif4 exits 0" test "$?" -eq 0
+    ts_trim "$TSF" > "$W/ts.got"
+    check "security_patch.txt, $1: content as expected" cmp -s "$W/ts.want" "$W/ts.got"
+    check "security_patch.txt, $1: ends in a newline" test "$(tail -c 1 "$TSF" | od -An -c | tr -d ' ')" = '\n'
+}
+ts_variant "TEESimulator, empty file" libTEESimulator.so '' 'all=2025-01-05\n\n[com.google.android.gms]\nsystem=no\n'
+ts_variant "Tricky Store OSS, empty file" libTrickyStoreOSS.so '' 'all=2025-01-05\n\n[com.google.android.gms]\nsystem=no\n'
+ts_variant "Tricky Store OSS, all=device_default kept, system= updated" libTrickyStoreOSS.so \
+    'all=device_default\nsystem=202401\n' 'all=device_default\nsystem=202501\n'
+ts_variant "empty file" - '' 'all=2025-01-05\n'
+ts_variant "one line YYYYMMDD" - '20240101\n' '20250105\n'
+ts_variant "one line YYYY-MM-DD" - '2024-01-01\n' '2025-01-05\n'
+ts_variant "no trailing newline" - 'all=2024-01-01' 'all=2025-01-05\n'
+# TEESimulator v4.x and Oh My KeyMint are configured by hand: a warning, the file is not touched, and
+# the security patch in the new print stays set
+for td in teesim omk; do
+    ts_root
+    mkdir -p "$W/data/adb/$td"
+    run_autopif
+    check "$td present: autopif4 exits 0" test "$?" -eq 0
+    check "$td present: warning to configure it by hand" has_text "$W/autopif.out" "must be configured manually"
+    check "$td present: Tricky Store security_patch.txt untouched" cmp -s "$W/ts.orig" "$TSF"
+    check "$td present: security_patch not commented" has_line "$MOD/custom.pif.prop" "ro.build.version.security_patch=2025-01-05"
+done
