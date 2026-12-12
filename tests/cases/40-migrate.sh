@@ -287,3 +287,34 @@ ln -s /dev/full "$W/full/custom.pif.prop"
 rc=$?
 check "write to a full device (-i pif.prop, real sed): exit 1" test "$rc" -eq 1
 check "write to a full device (-i pif.prop, real sed): failure reported" has_text "$W/wfd.out" "Writing $W/full/custom.pif.prop failed"
+
+# -o: the fields derivable from FINGERPRINT are taken from it over the values already in the file;
+# without -o the values in the file are kept
+mig_override() {
+    new_root
+    cat > "$MOD/custom.pif.prop" <<'PIF'
+MANUFACTURER=Google
+MODEL=Pixel Test
+FINGERPRINT=google/zzdev/zzdev:99/ZZ1A.250101.001/1234567:user/release-keys
+BRAND=zzold
+PRODUCT=zzold
+DEVICE=zzold
+RELEASE=10
+ID=OLD1.000000.001
+INCREMENTAL=1
+TYPE=userdebug
+TAGS=test-keys
+SECURITY_PATCH=2025-01-05
+PIF
+    (cd "$MOD" && "$TEST_SH" "$MOD/migrate.sh" "$@" "$MOD/custom.pif.prop") > "$W/o.out" 2>&1
+}
+mig_override -f -o
+check "migrate -f -o exits 0" test "$?" -eq 0
+for kv in BRAND=google PRODUCT=zzdev DEVICE=zzdev RELEASE=99 ID=ZZ1A.250101.001 INCREMENTAL=1234567 TYPE=user TAGS=release-keys; do
+    check "migrate -o: $kv from FINGERPRINT" has_line "$MOD/custom.pif.prop" "$kv"
+done
+mig_override -f
+check "migrate -f exits 0" test "$?" -eq 0
+for kv in BRAND=zzold PRODUCT=zzold DEVICE=zzold RELEASE=10 ID=OLD1.000000.001 INCREMENTAL=1 TYPE=userdebug TAGS=test-keys; do
+    check "migrate without -o: $kv kept" has_line "$MOD/custom.pif.prop" "$kv"
+done
