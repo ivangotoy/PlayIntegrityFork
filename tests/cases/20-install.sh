@@ -90,6 +90,43 @@ check "app list: /system entry after it hidden without a second system/" test -f
 check "app list: overlay config entry commented out" grep -qF '<!-- overlay package="zz.overlay.pkg"' "$NEW/system$W/product/overlay/config/config.xml"
 check "app list: overlay config message printed at most once" test "$(grep -c 'zz.overlay.pkg entry commented out' "$W/install.out")" -le 1
 
+# app hide list per root manager: KernelSU and APatch hide a directory with the overlay opaque
+# attribute on an empty directory and a file with a 0:0 character device; Magisk 28102 and later
+# use a 0:0 character device for both. setfattr and mknod are stubs (lib.sh) that log their argv; the
+# mknod stub makes a plain file. KSU and APATCH are set in a subshell only.
+for rmgr in KSU APATCH whiteout; do
+    new_root
+    NEW="$W/data/adb/modules_update/playintegrityfork"
+    mkdir -p "$NEW" && cp -a "$MOD/." "$NEW/" && mkdir -p "$NEW/zygisk"
+    sed -i "s#^\( *\)/system/\*) ;;#\1$W/system/*) ;;#" "$NEW/common_setup.sh"
+    mkdir -p "$W/system/app/ZzInject"; echo apk > "$W/system/app/ZzFile.apk"
+    printf '%s\n' "$W/system/app/ZzInject" "$W/system/app/ZzFile.apk" > "$MOD/custom.app_replace_list.txt"
+    [ "$rmgr" != whiteout ] || echo "MAGISK_VER_CODE=28102" > "$W/data/adb/magisk/util_functions.sh"
+    setprop sys.boot_completed 1
+    hash -r 2>/dev/null
+    (
+        case $rmgr in KSU) export KSU=true;; APATCH) export APATCH=true;; esac
+        install_module "$NEW"
+        exit "$INSTALL_RC"
+    )
+    INSTALL_RC=$?
+    # a runner sh without [[ (dash) prints an error line for common_setup.sh's message test
+    if (eval '[[ a = a ]]') 2>/dev/null; then
+        check "app list, $rmgr: install exits 0, no shell error" install_ok
+    else
+        check "app list, $rmgr: install exits 0" test "$INSTALL_RC" -eq 0
+    fi
+    D="$NEW$W/system/app/ZzInject"; F="$NEW$W/system/app/ZzFile.apk"
+    if [ "$rmgr" = whiteout ]; then
+        check "app list, whiteout: directory hidden by a 0:0 device node" has_line "$W/calls.log" "mknod $D c 0 0"
+        check "app list, whiteout: no opaque attribute set" sh -c '! grep -q "^setfattr" "$1"' - "$W/calls.log"
+    else
+        check "app list, $rmgr: directory made and marked opaque" sh -c 'test -d "$2" && grep -qxF "setfattr -n trusted.overlay.opaque -v y $2" "$1"' - "$W/calls.log" "$D"
+    fi
+    check "app list, $rmgr: no .replace for the directory" test ! -e "$D/.replace"
+    check "app list, $rmgr: file hidden by a 0:0 device node" has_line "$W/calls.log" "mknod $F c 0 0"
+done
+
 # app hide list: an overlay entry that is neither a directory nor an .apk gets no APK of its own, so
 # it must not reuse the previous entry's APK and comment out that package in its own overlay config.
 new_root
