@@ -253,13 +253,14 @@ fi
 # argv, refuses any kill other than `kill -9 -1` or `kill -9 -- -1`, and lets the real kill parse
 # those operands with signal 0, which sends nothing (a kill that cannot parse them kills nothing
 # on the runner either). That parse runs only with PIF_TEST_REAL_KILL=1; otherwise the stub logs it as
-# skipped and one skip line is counted.
+# skipped and one skip line is counted. The stub runs in bash: like setpriv, it passes every
+# environment entry on (dash drops names that are no shell identifier).
 if ! command -v bash >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
     skip "module-ci.sh build step (bash/git missing)"
 else
     case_dir BW; mkdir -p "$BW/bin"
     cat > "$BW/bin/setpriv" <<'EOF'
-#!/bin/sh
+#!/usr/bin/env bash
 case " $* " in
     *" kill "*)
         echo "kill-requested $*" >> "$SETPRIV_LOG"
@@ -280,37 +281,38 @@ EOF
     # build_step <ok|failed>: a work tree with this module-ci.sh and a conf whose build() passes or fails
     # build_step <name> '<build() body>' [<message>]: build() runs the body as the build user; with a
     # message the step must fail with it (a result left in $OUT that root must not read or write),
-    # without one it must pass
+    # without one it must pass. Further arguments (NAME=value) go into the caller's environment.
     build_step() {
-        _b="$BW/$1"; mkdir -p "$_b/.forgejo"
+        _bsn=$1 _bsb=${2:-} _bsm=${3:-}; shift; [ $# -gt 0 ] && shift; [ $# -gt 0 ] && shift
+        _b="$BW/$_bsn"; mkdir -p "$_b/.forgejo"
         cp "$ROOT/.forgejo/module-ci.sh" "$_b/.forgejo/"
-        if [ "$1" = ok ]; then
+        if [ "$_bsn" = ok ]; then
             printf 'build() { echo zip > "$OUT/module.zip"; }\n' > "$_b/.forgejo/module-ci.conf"
-        elif [ "$1" = failed ]; then
+        elif [ "$_bsn" = failed ]; then
             printf 'build() { echo "stub build failed" >&2; return 1; }\n' > "$_b/.forgejo/module-ci.conf"
         else
-            printf 'build() { %s; }\n' "$2" > "$_b/.forgejo/module-ci.conf"
+            printf 'build() { %s; }\n' "$_bsb" > "$_b/.forgejo/module-ci.conf"
         fi
         (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
         : > "$_b/setpriv.log"
         if [ "$(PATH="$BW/bin:$BASE_PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
-            bad "build step $1: setpriv stub not first on PATH, not run"; return
+            bad "build step $_bsn: setpriv stub not first on PATH, not run"; return
         fi
         _rc=0
         # build_rc=1 from the caller's environment must not turn a good build into a failed one
         (cd "$_b" && env PATH="$BW/bin:$BASE_PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid build_rc=1 \
-            REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
-        if [ "$1" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
-        elif [ "$1" = failed ]; then _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing
-        elif [ -n "${3:-}" ]; then _want=1; grep -qF -- "$3" "$_b/out.log" && _res=refused || _res=missing
+            REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" "$@" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
+        if [ "$_bsn" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
+        elif [ "$_bsn" = failed ]; then _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing
+        elif [ -n "$_bsm" ]; then _want=1; grep -qF -- "$_bsm" "$_b/out.log" && _res=refused || _res=missing
         else _want=0; grep -qx "==> build done" "$_b/out.log" && _res=done || _res=missing; fi
         if [ "$([ "$_rc" = 0 ] && echo 0 || echo 1)" = "$_want" ] && [ "$_res" != missing ] \
             && ! grep -q "unbound variable" "$_b/out.log" && grep -qx 'kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1' "$_b/setpriv.log" \
             && { grep -qx 'kill-parse-rc 0' "$_b/setpriv.log" \
                 || { [ "${PIF_TEST_REAL_KILL:-0}" != 1 ] && grep -qx 'kill-parse-skipped' "$_b/setpriv.log"; }; }; then
-            ok "module-ci.sh build step $1: exit as expected, build user's processes killed"
+            ok "module-ci.sh build step $_bsn: exit as expected, build user's processes killed"
         else
-            bad "module-ci.sh build step $1 (rc=$_rc, $_res, kill log: $(tr '\n' ' ' < "$_b/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
+            bad "module-ci.sh build step $_bsn (rc=$_rc, $_res, kill log: $(tr '\n' ' ' < "$_b/setpriv.log")): $(tail -n 2 "$_b/out.log" | tr '\n' ' ')"
         fi
     }
     build_step ok
@@ -349,6 +351,17 @@ EOF
     # regular files: the first line of upstream-desc becomes desc
     build_step updesc-file "echo zip > \"\$OUT/module.zip\"; printf 'zz/upstream@main 0123456789ab\\nmore\\n' > \"\$OUT/upstream-desc\""
     check "build step updesc-file: desc holds the first line of upstream-desc" test "$(cat "$BW/updesc-file/.ci-out/desc" 2>/dev/null)" = "zz/upstream@main 0123456789ab"
+    # the build user's environment: the forge and release tokens of the caller, a name that is no
+    # shell identifier and an exported function do not reach it; the kept names and HOME do
+    build_step build-env "echo zip > \"\$OUT/module.zip\"; env > \"\$OUT/env\"" "" \
+        FORGEJO_TOKEN=zz-fixture GITHUB_TOKEN=zz-fixture RELEASE_TOKEN=zz-fixture 'X-TOKEN=zz-fixture' \
+        'BASH_FUNC_zzfn%%=() {  echo zz-fixture
+}'
+    _be="$BW/build-env/.ci-out/env"
+    check "build step build-env: no token, non-identifier name or exported function reaches the build user" \
+        sh -c 'test -s "$1" && ! grep -q -e zz-fixture -e "^FORGEJO_TOKEN=" -e "^GITHUB_TOKEN=" -e "^RELEASE_TOKEN=" -e "^X-TOKEN=" -e "^BASH_FUNC_" "$1"' - "$_be"
+    check "build step build-env: SERVER_URL, REPOSITORY and HOME (.ci-home) reach the build user" \
+        sh -c 'grep -qx "SERVER_URL=https://forge.invalid" "$1" && grep -qx "REPOSITORY=owner/repo" "$1" && grep -qx "HOME=$2/.ci-home" "$1"' - "$_be" "$BW/build-env"
 fi
 if command -v bash >/dev/null 2>&1; then
 # release env: an environment entry whose name is no shell identifier stays exported in bash and
