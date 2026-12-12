@@ -42,7 +42,7 @@ check "Tricky Store update: mode kept" test "$(ls -l "$TSF" | cut -c1-10)" = "-r
 check "Tricky Store update: no temp file left" test ! -e "$TSF.new"
 # the formats of security_patch.txt: ts_variant <label> <file in modules/tricky_store or -> <old
 # content (printf %b)> <new content (printf %b)>. The file ends in a newline; trailing empty
-# lines are not compared (busybox sed's '$a\' appends one, toybox and GNU sed append none).
+# lines are not compared (busybox sed's '$a\' appends one, GNU sed's none).
 ts_trim() { awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] == "") n--; for (i = 1; i <= n; i++) print l[i] }' "$1"; }
 ts_variant() {
     ts_root
@@ -62,8 +62,8 @@ ts_variant "empty file" - '' 'all=2025-01-05\n'
 ts_variant "one line YYYYMMDD" - '20240101\n' '20250105\n'
 ts_variant "one line YYYY-MM-DD" - '2024-01-01\n' '2025-01-05\n'
 ts_variant "no trailing newline" - 'all=2024-01-01' 'all=2025-01-05\n'
-# TEESimulator v4.x and Oh My KeyMint are configured by hand: a warning, the file is not touched, and
-# the security patch in the new print stays set
+# TEESimulator v4.x and Oh My KeyMint are configured by hand: a warning and Tricky Store's file is
+# not touched. Without Tricky Store, either keeps the security patch in the new print set.
 for td in teesim omk; do
     ts_root
     mkdir -p "$W/data/adb/$td"
@@ -71,5 +71,11 @@ for td in teesim omk; do
     check "$td present: autopif4 exits 0" test "$?" -eq 0
     check "$td present: warning to configure it by hand" has_text "$W/autopif.out" "must be configured manually"
     check "$td present: Tricky Store security_patch.txt untouched" cmp -s "$W/ts.orig" "$TSF"
-    check "$td present: security_patch not commented" has_line "$MOD/custom.pif.prop" "ro.build.version.security_patch=2025-01-05"
+    new_root
+    write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
+    mkdir -p "$W/data/adb/$td"
+    run_autopif
+    check "$td without Tricky Store: autopif4 exits 0" test "$?" -eq 0
+    check "$td without Tricky Store: warning to configure it by hand" has_text "$W/autopif.out" "must be configured manually"
+    check "$td without Tricky Store: security_patch not commented" has_line "$MOD/custom.pif.prop" "ro.build.version.security_patch=2025-01-05"
 done
