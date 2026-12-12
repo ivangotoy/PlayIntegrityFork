@@ -216,3 +216,15 @@ Module boot scripts adapted from those of Displax's forked [Universal SafetyNet 
 ## More KernelSU modules
 
 Check out my other great KernelSU modules here: https://git.digtvbg.com/explore/repos?q=kernelsu-module&topic=1
+
+## About this fork's releases and tests
+
+Releases of this fork are published at https://git.digtvbg.com/ivangotoy/PlayIntegrityFork/releases. Each release merges the upstream source into the fork's `main`, builds the module and publishes the zip. The zip's `module.prop` gets:
+- `updateJson` set to https://git.digtvbg.com/ivangotoy/PlayIntegrityFork/raw/branch/main/.forgejo/update.json, so root managers offer later releases of this fork as updates;
+- a version with a `-ciN` suffix, where N is the number of the release run;
+- a `versionCode` of the built versionCode plus a fixed offset, raised when needed to one above the highest versionCode already published, so every release installs as an update.
+
+The module scripts, the native code, the WebUI and the release script have an offline test suite; the module scripts run against stubs in a fake root (no device and no network needed):
+- `sh tests/run.sh` runs every case; `TEST_SH` selects the shell that runs the module scripts (default `sh`), e.g. `TEST_SH=mksh sh tests/run.sh`.
+- Checks whose tools are missing are counted as skips: the native checks need a C++ compiler, the native config check also the json submodule header (`git submodule update --init`, or `PIF_JSON_HPP` set to nlohmann/json's single header), the WebUI checks need `node`, the Java check needs `java`, the release script checks need `bash` and `git`.
+- `PIF_TEST_REAL_KILL=1` also runs the checks that send real signals (the runner signals itself; `kill -0 -1` operand parse); off by default, each counted as a skip.
