@@ -226,5 +226,12 @@ Releases of this fork are published at https://git.digtvbg.com/ivangotoy/PlayInt
 
 The module scripts, the native code, the WebUI and the release script have an offline test suite; the module scripts run against stubs in a fake root (no device and no network needed):
 - `sh tests/run.sh` runs every case; `TEST_SH` selects the shell that runs the module scripts (default `sh`), e.g. `TEST_SH=mksh sh tests/run.sh`.
-- Checks whose tools are missing are counted as skips: the native checks need a C++ compiler, the native config check also the json submodule header (`git submodule update --init`, or `PIF_JSON_HPP` set to nlohmann/json's single header), the WebUI checks need `node`, the Java check needs `java`, the release script checks need `bash` and `git`.
+- Checks whose tools are missing are counted as skips:
+  - native checks: a C++ compiler; the native config check also the json submodule header (`git submodule update --init`, or `PIF_JSON_HPP` set to nlohmann/json's single header); the property hook check a working ThreadSanitizer;
+  - WebUI checks: `node`; Java check: `java`;
+  - release script checks: `bash` and `git`, the release runs also `python3`, `zip`, `unzip` and `sha256sum`;
+  - parse and workflow checks: `python3`, with its yaml module for YAML and `git` for the dispatched-commit check (JSON parse also works with `node`);
+  - migrate.sh checks under other shells: `mksh` and `dash`;
+  - release date comments: a `date` that parses them (GNU date, or a libc whose strptime has `%Z` and `%s`).
+- One check skips when run as root (a file made unreadable stays readable for root).
 - `PIF_TEST_REAL_KILL=1` also runs the checks that send real signals (the runner signals itself; `kill -0 -1` operand parse); off by default, each counted as a skip.
