@@ -229,7 +229,7 @@ The module scripts, the native code, the WebUI and the release script have an of
 - Checks whose tools are missing are counted as skips:
   - native checks: a C++ compiler; the native config check also the json submodule header (`git submodule update --init`, or `PIF_JSON_HPP` set to nlohmann/json's single header); the property hook check a working ThreadSanitizer;
   - WebUI checks: `node`; Java check: `java`;
-  - release script checks: `bash` and `git`, the release runs also `python3`, `zip`, `unzip` and `sha256sum`;
+  - release script checks: `bash`, plus `git`, `python3`, `zip`, `unzip` and `sha256sum` for the release runs, `python3` for the cleanup checks and `git` for the build step checks;
   - parse and workflow checks: `python3`, with its yaml module for YAML and `git` for the dispatched-commit check (JSON parse also works with `node`);
   - migrate.sh checks under other shells: `mksh` and `dash`;
   - release date comments: a `date` that parses them (GNU date, or a libc whose strptime has `%Z` and `%s`).
