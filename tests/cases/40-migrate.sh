@@ -140,7 +140,8 @@ cp "$ROOT/tests/fixtures/migrate/sample.pif.json" "$MOD/custom.pif.json"
 check "ordinary json: migrate exits 0" test "$?" -eq 0
 check "ordinary json: output byte-identical to the previous migrate.sh" cmp -s "$MOD/custom.pif.json" "$ROOT/tests/fixtures/migrate/sample.expected.json"
 
-# backslash-quote breakout of the second eval, and // that is no shell comment once newlines are gone
+# payloads made for the old eval-based getter (a backslash-quote breaking out of its second eval, // that
+# is no shell comment once newlines are gone): refused or migrated as data, never run
 # migrate_ran <output> <config>: migrate.sh got as far as refusing the file or writing a new one (.bak),
 # so a "not executed" check after it is not passing only because migrate.sh never ran
 migrate_ran() { grep -q "Refusing to migrate" "$1" || test -e "$2.bak"; }
@@ -173,7 +174,8 @@ json_case splitkey "  \"MODEL\": \"x\",
   \"FOO\": \"y BRA
 ND\", // n: z; touch @W@/pwned-splitkey"
 check "json key name split across lines: not executed" test ! -e "$W/pwned-splitkey"
-# mksh (Android's /system/bin/sh) echo expands \xHH and \uHHHH; both may spell $( for the second eval
+# mksh (Android's /system/bin/sh) echo expands \xHH and \uHHHH; both may spell $( (a payload for the old
+# getter's second eval): refused, never run
 for form in x24 u0024 U00000024; do
     new_root
     printf '{\n  "MANUFACTURER": "Google",\n  "MODEL": "x\\\\%s(touch %s/pwned-%s)",\n  "FINGERPRINT": "google/zzdev/zzdev:99/ZZ1A.250101.001/1234567:user/release-keys"\n}\n' "$form" "$W" "$form" > "$MOD/custom.pif.json"
