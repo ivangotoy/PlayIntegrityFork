@@ -27,6 +27,7 @@
 - Fix the overlay config rebuild to keep the previous copy when copying the ROM's config fails for one hidden overlay, instead of rebuilding it for another overlay in the same config with the first one's entry left active
 - Fix the install message about a commented-out overlay config entry to be shown only when the copied config really comments that entry out
 - Fix that install message to be shown only for the overlay config copy the module keeps, also when another hidden overlay in the same config stops the new copy from being used
+- Fix autopif4 adding an empty line to the end of Tricky Store's security_patch.txt on every run when busybox sed runs it
 
 ## Custom Fork v18
 

@@ -41,18 +41,18 @@ check "Tricky Store update: value updated" has_line "$TSF" "all=2025-01-05"
 check "Tricky Store update: mode kept" test "$(ls -l "$TSF" | cut -c1-10)" = "-rw-------"
 check "Tricky Store update: no temp file left" test ! -e "$TSF.new"
 # the formats of security_patch.txt: ts_variant <label> <file in modules/tricky_store or -> <old
-# content (printf %b)> <new content (printf %b)>. The file ends in a newline; trailing empty
-# lines are not compared (busybox sed's '$a\' appends one, GNU sed's none).
-ts_trim() { awk '{ l[NR] = $0 } END { n = NR; while (n > 0 && l[n] == "") n--; for (i = 1; i <= n; i++) print l[i] }' "$1"; }
+# content (printf %b)> <new content (printf %b)>. The file is compared byte for byte: it ends in one
+# newline, and a second run leaves it as it is (busybox sed's '$a\' appended an empty line per run).
 ts_variant() {
     ts_root
     [ "$2" = - ] || { mkdir -p "$W/data/adb/modules/tricky_store"; : > "$W/data/adb/modules/tricky_store/$2"; }
     printf %b "$3" > "$TSF"; printf %b "$4" > "$W/ts.want"
     run_autopif
     check "security_patch.txt, $1: autopif4 exits 0" test "$?" -eq 0
-    ts_trim "$TSF" > "$W/ts.got"
-    check "security_patch.txt, $1: content as expected" cmp -s "$W/ts.want" "$W/ts.got"
+    check "security_patch.txt, $1: content as expected" cmp -s "$W/ts.want" "$TSF"
     check "security_patch.txt, $1: ends in a newline" test "$(tail -c 1 "$TSF" | od -An -c | tr -d ' ')" = '\n'
+    run_autopif
+    check "security_patch.txt, $1: a second run leaves the file as it is" cmp -s "$W/ts.want" "$TSF"
 }
 ts_variant "TEESimulator, empty file" libTEESimulator.so '' 'all=2025-01-05\n\n[com.google.android.gms]\nsystem=no\n'
 ts_variant "Tricky Store OSS, empty file" libTrickyStoreOSS.so '' 'all=2025-01-05\n\n[com.google.android.gms]\nsystem=no\n'

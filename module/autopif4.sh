@@ -308,7 +308,7 @@ EOF
     if ! grep -q 'system=no' $TS_SECPAT; then
       grep -q 'system=' $TS_SECPAT && ts_sed "s/system=.*/system=$(echo ${SECURITY_PATCH//-} | cut -c-6)/" $TS_SECPAT;
     fi;
-    ts_sed '$a\' $TS_SECPAT;
+    [ -z "$(tail -c 1 $TS_SECPAT)" ] || echo >> $TS_SECPAT || TS_FAIL=1;
     [ -z "$TS_FAIL" ] && cp -fp $TS_SECPAT $TS_LIVE.new && cmp -s $TS_SECPAT $TS_LIVE.new && mv -f $TS_LIVE.new $TS_LIVE || { rm -f $TS_LIVE.new; die "Failed to update $TS_LIVE"; };
     cat $TS_SECPAT;
   fi;
