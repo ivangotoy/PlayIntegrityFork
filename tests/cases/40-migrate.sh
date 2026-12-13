@@ -207,7 +207,7 @@ json_case okcomment "  // Build Fields
 check "json word-start comments still migrate" sh -c 'test -e "$1.bak" && grep -qF "\"MODEL\": \"x\"" "$1"' - "$MOD/custom.pif.json"
 check "json word-start comments: not refused" sh -c '! grep -q Refusing "$1" && test -e "$2.bak" && grep -q "Advanced Settings" "$2"' - "$W/okcomment.out" "$MOD/custom.pif.json"
 
-# without a working awk the JSON check must refuse, not pass the file to the eval-based getter
+# without a working awk the JSON check must refuse, not pass the file on unchecked
 new_root
 printf '#!/bin/sh\nexit 127\n' > "$W/bin/awk"; chmod 755 "$W/bin/awk"
 printf '{\n  "MANUFACTURER": "Google",\n  "MODEL": "x$(touch %s/pwned-noawk)",\n  "FINGERPRINT": "google/zzdev/zzdev:99/ZZ1A.250101.001/1234567:user/release-keys"\n}\n' "$W" > "$MOD/custom.pif.json"

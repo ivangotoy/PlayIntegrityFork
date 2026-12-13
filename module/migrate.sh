@@ -116,7 +116,8 @@ fi;
 OUT="$2";
 [ -z "$OUT" ] && OUT="$DIR/custom.pif.$FORMAT";
 
-# grep_get_json evals file content: refuse json with $ or ` anywhere, or shell syntax outside strings
+# refuse json with $ or ` anywhere, or shell syntax outside strings (the refusal rules from when
+# grep_get_json ran eval on file content; it reads values as data since)
 json_unsafe() {
   awk '
     function bad(what) { gsub(/[^A-Za-z0-9_.*]/, "?", key); print what " near field " (key == "" ? "?" : key) " (line " NR ")"; found = 1; exit; }
@@ -148,9 +149,9 @@ json_unsafe() {
     }
   ' "$1";
 }
-# what grep_get_json would eval for a key (its own pipeline): unquoted text must stay inert, and the
-# first word must not hold a backslash before a quote (that quote breaks out of the second eval) or
-# a \0 that an escape-expanding echo turns into an octal character
+# the text grep_get_json reads for a key (its own pipeline), refused by the rules from when it was
+# eval'd: unquoted text must stay inert, and the first word must not hold a backslash before a quote
+# or a \0 that an escape-expanding echo turns into an octal character
 json_eval_unsafe() {
   cat "$2" | tr -d '\r\n' | grep -m1 -o "$1"'".*' | cut -d: -f2- | sed 's|//|#|g' | awk -v key="$1" '
     {
