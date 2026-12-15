@@ -28,6 +28,8 @@
 - Fix the install message about a commented-out overlay config entry to be shown only when the copied config really comments that entry out
 - Fix that install message to be shown only for the overlay config copy the module keeps, also when another hidden overlay in the same config stops the new copy from being used
 - Fix autopif4 adding an empty line to the end of Tricky Store's security_patch.txt on every run when busybox sed runs it
+- Include upstream change to run uninstall.sh only once and then remove it when skippersistprop is used
+- Include upstream autopif4 change to clear all its scratch files from the previous run
 
 ## Custom Fork v18
 
