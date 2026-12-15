@@ -85,19 +85,26 @@ esac
 p="${url#file://$F}"
 case "$m $p" in
     "GET /api/v1/repos/$R/releases/tags/"*|"GET /api/v1/repos/$R/tags/"*)
-        if [ -n "$wfmt" ]; then [ -n "$out" ] && : > "$out"; printf 404; exit 0; fi
+        if [ -n "$wfmt" ]; then
+            [ -n "$out" ] && : > "$out"
+            case "$p" in */releases/tags/*) f=release-exists ;; *) f=tag-exists ;; esac
+            if [ -f "$S/$f" ]; then printf 200; else printf 404; fi; exit 0
+        fi
         [ -f "$S/published" ] || fail "tag before publish"
-        printf '{"commit": {"sha": "%s"}}' "$(cat "$S/published")" | emit ;;
+        if [ -f "$S/tag-elsewhere" ]; then sha=0123456789abcdef0123456789abcdef01234567; else sha="$(cat "$S/published")"; fi
+        printf '{"commit": {"sha": "%s"}}' "$sha" | emit ;;
     "POST /api/v1/repos/$R/releases") printf '%s' "$data" > "$S/release-req"; printf '{"id": 7}' | emit ;;
     "POST /api/v1/repos/$R/releases/7/assets?name="*) cp "$att" "$S/asset.zip"; printf '{"id": 9}' | emit ;;
     "GET /api/v1/repos/$R/releases/7/assets/9") printf '{"browser_download_url": "file://%s/attachments/9"}' "$F" | emit ;;
-    "GET /attachments/9") cat "$S/asset.zip" | emit ;;
+    "GET /attachments/9") { cat "$S/asset.zip"; [ ! -f "$S/corrupt-download" ] || echo x; } | emit ;;
     "PATCH /api/v1/repos/$R/releases/7")
         printf '%s' "$data" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["target_commitish"])' > "$S/published"
         echo '{}' | emit ;;
     "DELETE /api/v1/repos/$R/releases/7") : > "$S/deleted"; echo '{}' | emit ;;
-    "GET /$R/releases/download/"*) [ -f "$S/published" ] || fail "download before publish"; cat "$S/asset.zip" | emit ;;
-    "GET /$R/raw/branch/main/.forgejo/update.json") git --git-dir="$F/$R.git" show main:.forgejo/update.json | emit ;;
+    "GET /$R/releases/download/"*) [ -f "$S/published" ] || fail "download before publish"
+        { cat "$S/asset.zip"; [ ! -f "$S/corrupt-anon" ] || echo x; } | emit ;;
+    "GET /$R/raw/branch/main/.forgejo/update.json")
+        if [ -f "$S/stale-update" ]; then echo '{"versionCode": 1}' | emit; else git --git-dir="$F/$R.git" show main:.forgejo/update.json | emit; fi ;;
     "GET /api/v1/repos/$R/releases?page="*)
         pg="${p#*page=}"; pg="${pg%%&*}"
         if [ ! -f "$S/releases-$pg.json" ]; then printf '[]' | emit
@@ -237,6 +244,42 @@ STUB
         check "upstream merge $REL_MERGE: no draft or upload request, nothing pushed" \
             sh -c '! grep -qE "^curl .*-X (POST|PATCH|DELETE)" "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3"' - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE"
         check "upstream merge $REL_MERGE: nothing uploaded or published" test ! -e "$W/state/asset.zip" -a ! -e "$W/state/published"
+    done
+
+    # each stop check of the release step: REL_STOP picks the fault (a forge answer, the build zip or
+    # the dispatched commit); a fault found before publish leaves nothing published, one found after
+    # it leaves update.json uncommitted
+    rel_stop_hook() {
+        [ "$1" = build ] || return 0
+        case "$REL_STOP" in
+            release-exists|tag-exists|corrupt-download|tag-elsewhere|corrupt-anon) : > "$W/state/$REL_STOP" ;;
+            stale-update) : > "$W/state/$REL_STOP"; printf '#!/bin/sh\nexit 0\n' > "$W/bin/sleep"; chmod 755 "$W/bin/sleep" ;;
+            nomain) BASE=0123456789abcdef0123456789abcdef01234567 ;;
+            noprop|vcnan|floor)
+                case "$REL_STOP" in
+                    noprop) rm -f "$W/mod/module.prop" ;;
+                    vcnan) sed -i 's/^versionCode=.*/versionCode=1x/' "$W/mod/module.prop" ;;
+                    floor) sed -i 's/^versionCode=.*/versionCode=99/' "$W/mod/module.prop" ;;
+                esac
+                rm -f "$OUTD/module.zip"; (cd "$W/mod" && zip -qr9 "$OUTD/module.zip" .) ;;
+        esac
+    }
+    REL_HOOK=rel_stop_hook
+    for sc in "nomain:before:ERROR: base .* not in main" "noprop:before:zip has no module.prop at its root" \
+        "vcnan:before:built versionCode '1x' is not a number" "floor:before:versionCode 99 is below the floor 100" \
+        "release-exists:before:ERROR: release .* exists" "tag-exists:before:ERROR: tag .* exists" \
+        "corrupt-download:before:downloaded asset sha256 differs" "tag-elsewhere:after:published tag .* points at" \
+        "corrupt-anon:after:anonymous download of .* differs" "stale-update:end:answers versionCode '1'"; do
+        REL_STOP="${sc%%:*}"; _r="${sc#*:}"; _when="${_r%%:*}"; _want="${_r#*:}"
+        rel_scenario ""
+        check "stop check $REL_STOP: release fails" test "$rc" -ne 0
+        show_red 1
+        check "stop check $REL_STOP: stopped by its check" grep -q "$_want" "$W/release.out"
+        case "$_when" in
+            before) check "stop check $REL_STOP: nothing published, nothing pushed" \
+                sh -c 'test ! -e "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3"' - "$W/state/published" "$F/$R.git" "$TIP_BEFORE" ;;
+            after) check "stop check $REL_STOP: update.json not committed" test "$(git --git-dir="$F/$R.git" rev-parse main)" = "$TIP_BEFORE" ;;
+        esac
     done
     REL_HOOK=""
 fi
