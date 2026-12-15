@@ -74,6 +74,7 @@ if [ "$DIR" = /data/adb/modules/playintegrityfork ]; then
   mkdir -p $DIR;
 fi;
 cd "$DIR";
+rm -f PIXEL_*;
 
 item "Crawling Android Developers for latest Pixel Beta device list ...";
 wget -q -T 10 -O PIXEL_VERSIONS_HTML --no-check-certificate "https://developer.android.com/about/versions" 2>&1 || exit 1;

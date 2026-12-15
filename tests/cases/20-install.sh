@@ -29,11 +29,13 @@ setprop sys.boot_completed 1
 install_module "$NEW"
 check "install exits 0" install_ok
 check "custom.pif.prop restored" cmp -s "$MOD/custom.pif.prop" "$NEW/custom.pif.prop"
-for f in skipaddprop skipdelprop skipmatchdevice skippersistprop uninstall.sh; do
+for f in skipaddprop skipdelprop skipmatchdevice skippersistprop; do
     check "$f restored" test -f "$NEW/$f"
 done
 check "disabled ROM apps restored" test -d "$NEW/system/product/app/Example"
+check "uninstall.sh restored" has_line "$W/install.out" "- Restoring uninstall.sh"
 check "skippersistprop runs uninstall.sh" has_line "$W/calls.log" "resetprop -p --delete persist.sys.example"
+check "skippersistprop removes uninstall.sh once it ran" test ! -e "$NEW/uninstall.sh"
 
 # custom.pif.json from an old release is migrated during install
 new_root

@@ -58,6 +58,16 @@ setprop ro.aospa.version 1
 check "skippersistprop sets no persist props" sh -c '! grep -q "^persist.sys" "$1"' - "$W/props"
 check "skippersistprop without uninstall.sh runs nothing" sh -c '! grep -q "uninstall.sh" "$1"' - "$W/out"
 
+# post-fs-data.sh, skippersistprop with an uninstall.sh: it runs once and is removed
+new_root
+mkdir -p "$MOD/zygisk"
+touch "$MOD/skippersistprop"
+setprop persist.sys.example 1
+echo 'resetprop -p --delete "persist.sys.example"' > "$MOD/uninstall.sh"
+"$TEST_SH" "$MOD/post-fs-data.sh" > "$W/out" 2>&1
+check "skippersistprop runs uninstall.sh at boot" sh -c '! grep -q "^persist.sys.example=" "$1"' - "$W/props"
+check "skippersistprop removes uninstall.sh at boot" test ! -e "$MOD/uninstall.sh"
+
 # post-fs-data.sh, scripts-only mode adds DroidGuard to the DenyList
 new_root
 "$TEST_SH" "$MOD/post-fs-data.sh" > "$W/out" 2>&1
