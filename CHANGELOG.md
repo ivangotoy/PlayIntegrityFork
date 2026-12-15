@@ -30,6 +30,7 @@
 - Fix autopif4 adding an empty line to the end of Tricky Store's security_patch.txt on every run when busybox sed runs it
 - Include upstream change to run uninstall.sh only once and then remove it when skippersistprop is used
 - Include upstream autopif4 change to clear all its scratch files from the previous run
+- Include upstream Action change to drop KsuWebUI-SN support, which is no longer maintained
 
 ## Custom Fork v18
 
