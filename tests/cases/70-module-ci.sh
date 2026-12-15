@@ -248,6 +248,24 @@ STUB
         check "upstream merge $REL_MERGE: nothing uploaded or published" test ! -e "$W/state/asset.zip" -a ! -e "$W/state/published"
     done
 
+    # a build description of several lines: the release text gets its first line, and the release does
+    # not stop when the reader of that line exits before the writer has written everything (under
+    # pipefail a writer killed by SIGPIPE, as the CI image's head -c sometimes is, stopped the release).
+    # The head stub writes head -c's output in two parts: the first line, a pause, the rest.
+    rel_desc_hook() {
+        [ "$1" = build ] || return 0
+        printf 'zz/upstream@main 0123456789ab\nsecond line\n' > "$OUTD/desc"
+        _rh="$(command -v head)"
+        printf '#!/bin/sh\nif [ "$1" = -c ]; then "%s" -n 1 "$3"; sleep 1; "%s" "$@" | tail -n +2; else exec "%s" "$@"; fi\n' \
+            "$_rh" "$_rh" "$_rh" > "$W/bin/head"
+        chmod 755 "$W/bin/head"
+    }
+    REL_HOOK=rel_desc_hook; rel_scenario ""
+    check "multi-line build description: release exits 0" test "$rc" -eq 0
+    show_red 0
+    check "multi-line build description: release text names its first line only" \
+        sh -c 'grep -qF "(zz/upstream@main 0123456789ab)" "$1" && ! grep -q "second line" "$1"' - "$W/state/release-req"
+
     # each stop check of the release step: REL_STOP picks the fault (a forge answer, the build zip or
     # the dispatched commit); a fault found before publish leaves nothing published, one found after
     # it leaves update.json uncommitted
