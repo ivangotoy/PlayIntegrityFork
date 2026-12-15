@@ -187,6 +187,10 @@ STUB
     vc_case "update.json at main's tip above every release" 151
     rel_scenario "" "" '[{"id": 8, "draft": false, "body": "versionCode 140"}]' '[{"id": 2, "draft": false, "body": "versionCode 120"}]'
     vc_case "highest release versionCode on page 1, a lower one on page 2" 141
+    # the body's lines this script writes are above its first empty line: a versionCode line in the
+    # changelog text below it (LF or CRLF), or in a hand-made release's text, is not a release's
+    rel_scenario '{"versionCode": 100}' "" '[{"id": 3, "draft": false, "body": "Built by module-release #4 from abc (fork main).\nversionCode 120\nsha256 0  x.zip\n\n### Fork fixes after v1-ci3\nversionCode 900"}, {"id": 2, "draft": false, "body": "hand-made release\r\n\r\nversionCode 950"}]'
+    vc_case "a versionCode line in a body's changelog text (after its first blank line) not counted" 121
     # an unreadable release list or update.json at main's tip stops the release before anything is published
     for sc in "list:FAIL:release list page 1 unreadable" "list:not json:release list page 1 is not a JSON list" \
         'list:{"id": 1}:release list page 1 is not a JSON list' 'tip:{"versionCode": "x"}:has no readable integer versionCode'; do
@@ -590,3 +594,25 @@ check "release: prop_get of a key on 40000 lines under pipefail: the first value
 printf 'not-a-sha\n' > "$PGD/src"
 src_out=$(OUT="$PGD" bash -c 'set -euo pipefail; eval "$(sed -n "/^die() /p; /^{ read -r SRC_SHA/p; /^\[\[ \"\$SRC_SHA\" =~/p" "$1")"' _ "$ROOT/.forgejo/module-ci.sh" 2>&1); src_rc=$?
 check "release: a .ci-out/src without its second line: stopped by the source sha check, with its error" [ "$src_rc:$src_out" = "1:ERROR: bad source sha" ]
+
+# module-ci.sh notes() and the body lines after it, cut from the script and run in a release clone
+# whose update.json names the last release 1.0-ci4: the changelog section headed "... after 1.0-ci4"
+# as written (backticks, $, quotes, a versionCode line) after a blank line, not the older section or
+# what follows "---"; with no such section the body stays as it was
+case_dir NTD
+rm -rf "$NTD"; mkdir -p "$NTD"; git init -q "$NTD"
+printf '%s\n' '{"version": "1.0-ci4", "versionCode": 5}' > "$NTD/u.json"
+printf '%s\n' '# Changelog' '' '### Fork fixes after 1.0-ci3' '' '* an older fix' '' '### Fork fixes after 1.0-ci4' '' \
+    '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999' '' '---' '' '## 0.9' '' '* upstream text' > "$NTD/CL.md"
+(cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
+nt_prog='/^notes() {/,/^\[ -z "$NOTES" \] || BODY=/p'
+nt_run() { (cd "$NTD" && CHANGELOG_PATH=CL.md UPDATE_JSON_PATH=u.json SRC_SHA="$(git rev-parse HEAD)" BODY="$(printf 'Built by module-release #1.\nversionCode 6')" \
+    bash -c 'set -euo pipefail; eval "$(sed -n "$2" "$1")"; printf "%s" "$BODY"' _ "$ROOT/.forgejo/module-ci.sh" "$nt_prog" 2>&1); }
+nt_got=$(nt_run)
+nt_want=$(printf '%s\n' 'Built by module-release #1.' 'versionCode 6' '' '### Fork fixes after 1.0-ci4' '' '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999')
+printf '%s\n' '{"version": "1.0-ci5", "versionCode": 6}' > "$NTD/u.json"
+(cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
+nt_none=$(nt_run)
+nt_none_want=$(printf 'Built by module-release #1.\nversionCode 6')
+check "release body: the changelog section after the last release, as written, after a blank line; not the older one or what follows ---" [ "$nt_got" = "$nt_want" ]
+check "release body: no changelog section after the last release: the body as it was" [ "$nt_none" = "$nt_none_want" ]
