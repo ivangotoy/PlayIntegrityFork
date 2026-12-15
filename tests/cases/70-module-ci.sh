@@ -10,8 +10,10 @@ else
     # rel_scenario <update.json at BASE, "" = none> [update.json a later commit on main sets, "" = none]
     #     [release list page 1] [page 2] ...: fresh fake forge, seed and build output, then one release
     # run; the module builds versionCode $HBUILT and the conf adds $HOFF. A page is the JSON the list
-    # API answers (FAIL = the request fails); pages not given are empty lists.
-    HBUILT=100; HOFF=0
+    # API answers (FAIL = the request fails); pages not given are empty lists. REL_HOOK (a function
+    # name, "" = none) runs as "$REL_HOOK seed" before the seed commit and "$REL_HOOK build" after
+    # the build output is written.
+    HBUILT=100; HOFF=0; REL_HOOK=""
     rel_scenario() {
     new_root
     F="$W/forge"; R=owner/zzmodule; TOKEN="$(printf 'fake-%s-0123456789' token)"
@@ -20,6 +22,7 @@ else
     git --git-dir="$F/$R.git" symbolic-ref HEAD refs/heads/main
     printf 'ZIP_PREFIX=ZzModule\nVERSION_CODE_FLOOR=100\nVERSION_CODE_OFFSET=%s\n' "$HOFF" > "$W/seed/.forgejo/module-ci.conf"
     [ -z "$1" ] || printf '%s\n' "$1" > "$W/seed/.forgejo/update.json"
+    [ -z "$REL_HOOK" ] || "$REL_HOOK" seed
     (cd "$W/seed" && git init -q && git checkout -q -b main && git add -A \
         && git -c user.name=t -c user.email=t@example.invalid commit -q -m seed \
         && git push -q "$F/$R.git" main) > "$W/seed.log" 2>&1
@@ -47,6 +50,7 @@ else
     printf 'id=zzmodule\nversion=v1\nversionCode=%s\nupdateJson=https://example.invalid/old.json\n' "$HBUILT" > "$W/mod/module.prop"
     echo 'echo hi' > "$W/mod/service.sh"
     (cd "$W/mod" && zip -qr9 "$OUTD/module.zip" .)
+    [ -z "$REL_HOOK" ] || "$REL_HOOK" build
     REALGIT="$(command -v git)"
     printf '#!/bin/sh\nprintf "git %%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$W/argv.log" "$REALGIT" > "$W/bin/git"
     printf '#!/bin/sh\nS="%s"; F="%s"; R="%s"; TOKEN="%s"; LOG="%s"\n' "$W/state" "$F" "$R" "$TOKEN" "$W/argv.log" > "$W/bin/curl"
@@ -186,6 +190,55 @@ STUB
             sh -c '! grep -qE "^curl .*-X (POST|PATCH|DELETE)" "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3"' - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE"
         check "$_k $_v: nothing uploaded or published" test ! -e "$W/state/asset.zip" -a ! -e "$W/state/published"
     done
+
+    # a build that merged upstream (src line 2 = the upstream sha, merge.bundle = BASE..main): the
+    # release checks the merge, pushes it to main and publishes at it. REL_MERGE picks the build
+    # result: ok, or one a check must stop before anything is pushed or published
+    rel_merge_hook() {
+        if [ "$1" = seed ]; then
+            printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=main\n' "$W/up.git" >> "$W/seed/.forgejo/module-ci.conf"
+            return 0
+        fi
+        _rm=0
+        ( git clone -q "$F/$R.git" "$W/m" && cd "$W/m" && git config user.name t && git config user.email t@example.invalid \
+            && git checkout -q -b up "$BASE" && echo up > up.txt && git add up.txt && git commit -q -m "upstream change" \
+            && git init -q --bare "$W/up.git" && git push -q "$W/up.git" up:main && git checkout -q main \
+            && case "$REL_MERGE" in
+                parents) git checkout -q --detach up && git merge -q --no-ff -m "Merge fork" main && git branch -q -f main HEAD \
+                    && git checkout -q main ;;
+                tree) git merge -q --no-ff --no-commit up && echo extra > extra.txt && git add extra.txt && git commit -q -m "Merge upstream" ;;
+                trailer) git merge -q --no-ff -m "Merge upstream" -m "Co-authored-by: t <t@example.invalid>" up ;;
+                *) git merge -q --no-ff -m "Merge upstream" up ;;
+            esac \
+            && SRC="$(git rev-parse main)" && UP="$(git rev-parse up)" \
+            && case "$REL_MERGE" in
+                tip) git commit -q --allow-empty -m later ;;
+                offup) git push -q -f "$W/up.git" "$BASE:refs/heads/main" ;;
+                badup) UP=zz ;;
+            esac \
+            && git bundle create -q "$OUTD/merge.bundle" "$BASE..main" && printf '%s\n%s\n' "$SRC" "$UP" > "$OUTD/src"
+        ) > "$W/merge.log" 2>&1 || _rm=$?
+        SRC="$(head -n 1 "$OUTD/src")"
+        [ "$_rm" = 0 ] || { bad "release merge $REL_MERGE: build output set up"; sed 's/^/    | /' "$W/merge.log"; }
+    }
+    REL_HOOK=rel_merge_hook
+    REL_MERGE=ok; rel_scenario ""
+    check "upstream merge: release exits 0" test "$rc" -eq 0
+    show_red 0
+    check "upstream merge: published at the merge commit" test "$(cat "$W/state/published" 2>/dev/null)" = "$SRC"
+    check "upstream merge: merge pushed to main" git --git-dir="$F/$R.git" merge-base --is-ancestor "$SRC" main
+    for sc in "offup:is not on upstream main" "badup:bad upstream sha" "tip:bundle tip differs from the built sha" \
+        "parents:merge parents differ" "tree:merge tree differs" "trailer:trailer in merge message"; do
+        REL_MERGE="${sc%%:*}"; _want="${sc#*:}"
+        rel_scenario ""
+        check "upstream merge $REL_MERGE: release fails" test "$rc" -ne 0
+        show_red 1
+        check "upstream merge $REL_MERGE: stopped by its check" grep -q "$_want" "$W/release.out"
+        check "upstream merge $REL_MERGE: no draft or upload request, nothing pushed" \
+            sh -c '! grep -qE "^curl .*-X (POST|PATCH|DELETE)" "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3"' - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE"
+        check "upstream merge $REL_MERGE: nothing uploaded or published" test ! -e "$W/state/asset.zip" -a ! -e "$W/state/published"
+    done
+    REL_HOOK=""
 fi
 
 # release cleanup deletes only a release the forge still reports as a draft. The publish PATCH may be
@@ -362,6 +415,47 @@ EOF
         sh -c 'test -s "$1" && ! grep -q -e zz-fixture -e "^FORGEJO_TOKEN=" -e "^GITHUB_TOKEN=" -e "^RELEASE_TOKEN=" -e "^X-TOKEN=" -e "^BASH_FUNC_" "$1"' - "$_be"
     check "build step build-env: SERVER_URL, REPOSITORY and HOME (.ci-home) reach the build user" \
         sh -c 'grep -qx "SERVER_URL=https://forge.invalid" "$1" && grep -qx "REPOSITORY=owner/repo" "$1" && grep -qx "HOME=$2/.ci-home" "$1"' - "$_be" "$BW/build-env"
+
+    # build step with an upstream: build merges UPSTREAM_BRANCH of UPSTREAM_URL into main, writes the
+    # built and the upstream sha to $OUT/src and bundles BASE..main for the release step; an upstream
+    # already in main is not merged again; a conflict stops the build. build_merge <new|in|conflict>
+    build_merge() {
+        _m="$BW/merge-$1"; mkdir -p "$_m/w/.forgejo"
+        cp "$ROOT/.forgejo/module-ci.sh" "$_m/w/.forgejo/"
+        printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=main\nbuild() { echo zip > "$OUT/module.zip"; }\n' "$_m/up.git" > "$_m/w/.forgejo/module-ci.conf"
+        echo base > "$_m/w/f.txt"
+        _mrc=0
+        ( cd "$_m/w" && git init -q && git checkout -q -b main && git config user.name t && git config user.email t@example.invalid \
+            && git add -A && git commit -q -m base && git checkout -q -b up \
+            && case "$1" in
+                new) echo up > up.txt && git add up.txt && git commit -q -m "upstream change" ;;
+                conflict) echo up > f.txt && git commit -q -am "upstream change" ;;
+            esac \
+            && git init -q --bare "$_m/up.git" && git push -q "$_m/up.git" up:main && git checkout -q main \
+            && case "$1" in
+                conflict) echo fork > f.txt && git commit -q -am "fork change" ;;
+                *) echo fork > fork.txt && git add fork.txt && git commit -q -m "fork change" ;;
+            esac \
+            && git rev-parse main > "$_m/base" && git rev-parse up > "$_m/up" ) > "$_m/setup.log" 2>&1 || _mrc=$?
+        [ "$_mrc" = 0 ] || { bad "build step merge-$1: setup"; sed 's/^/    | /' "$_m/setup.log"; return; }
+        : > "$_m/setpriv.log"
+        (cd "$_m/w" && env PATH="$BW/bin:$BASE_PATH" SETPRIV_LOG="$_m/setpriv.log" SERVER_URL=https://forge.invalid \
+            REPOSITORY=owner/repo BASE_SHA="$(cat "$_m/base")" bash .forgejo/module-ci.sh build "$_m/w") > "$_m/out.log" 2>&1 || _mrc=$?
+        _mb="$(cat "$_m/base")" _mu="$(cat "$_m/up")" _ms="$(head -n 1 "$_m/w/.ci-out/src" 2>/dev/null)"
+    }
+    build_merge new
+    check "build step merge-new: exits 0" test "$_mrc" -eq 0
+    check "build step merge-new: src holds the merge and the upstream sha" \
+        sh -c 'test "$(sed -n 2p "$1")" = "$2" && test "$(git -C "$3" rev-parse "$4^1" "$4^2" | tr "\n" " ")" = "$5 $2 "' - "$_m/w/.ci-out/src" "$_mu" "$_m/w" "$_ms" "$_mb"
+    check "build step merge-new: merge.bundle holds main at the merge" \
+        sh -c 'git -C "$1" bundle list-heads "$1/.ci-out/merge.bundle" | grep -qx "$2 refs/heads/main"' - "$_m/w" "$_ms"
+    build_merge in
+    check "build step merge-in: exits 0" test "$_mrc" -eq 0
+    check "build step merge-in: upstream already merged, the dispatched commit is built" \
+        sh -c 'grep -q "already merged" "$1/out.log" && test "$2" = "$3" && test ! -e "$1/w/.ci-out/merge.bundle"' - "$_m" "$_ms" "$_mb"
+    build_merge conflict
+    check "build step merge-conflict: fails" test "$_mrc" -ne 0
+    check "build step merge-conflict: stopped by the merge" grep -q "merge conflict with upstream" "$_m/out.log"
 fi
 if command -v bash >/dev/null 2>&1; then
 # release env: an environment entry whose name is no shell identifier stays exported in bash and
