@@ -119,10 +119,12 @@ STUB
         bash "$ROOT/.forgejo/module-ci.sh" release "$W/build") > "$W/release.out" 2>&1
     rc=$?
     }
-    # show_red <rc wanted>: on an unexpected exit status print the run's output, so a red run names its failing step
+    # show_red <rc wanted> [message the output must hold]: on an unexpected exit status, or a failed run
+    # whose output lacks the message (it stopped at another step), print the run's output, so a red run
+    # names its failing step
     show_red() {
         if [ "$1" = 0 ] && [ "$rc" -eq 0 ]; then return; fi
-        if [ "$1" != 0 ] && [ "$rc" -ne 0 ]; then return; fi
+        if [ "$1" != 0 ] && [ "$rc" -ne 0 ] && { [ -z "${2:-}" ] || grep -q "$2" "$W/release.out"; }; then return; fi
         sed 's/^/    | /' "$W/release.out" | tail -n 15
         # a death under set -e can be silent: the last git/curl calls name the step
         sed 's/^/    argv | /' "$W/argv.log" 2>/dev/null | tail -n 5
@@ -156,7 +158,7 @@ STUB
     for bad in '{"versionCode": "100"}' '{}' 'not json'; do
         rel_scenario "$bad"
         check "published update.json $bad: release fails" test "$rc" -ne 0
-        show_red 1
+        show_red 1 "has no readable integer versionCode"
         check "published update.json $bad: stopped by the versionCode check" grep -q "has no readable integer versionCode" "$W/release.out"
         check "published update.json $bad: no forge request, no push" sh -c '! grep -q "^curl " "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3"' - "$W/argv.log" "$F/$R.git" "$BASE"
         check "published update.json $bad: nothing uploaded or published" test ! -e "$W/state/asset.zip" -a ! -e "$W/state/published"
@@ -191,7 +193,7 @@ STUB
         _k="${sc%%:*}"; _r="${sc#*:}"; _v="${_r%:*}"; _want="${_r##*:}"
         if [ "$_k" = list ]; then rel_scenario '{"versionCode": 100}' "" "$_v"; else rel_scenario '{"versionCode": 100}' "$_v"; fi
         check "$_k $_v: release fails" test "$rc" -ne 0
-        show_red 1
+        show_red 1 "$_want"
         check "$_k $_v: stopped by its check" grep -q "$_want" "$W/release.out"
         check "$_k $_v: no draft, upload, publish or delete request, no push" \
             sh -c '! grep -qE "^curl .*-X (POST|PATCH|DELETE)" "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3"' - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE"
@@ -239,7 +241,7 @@ STUB
         REL_MERGE="${sc%%:*}"; _want="${sc#*:}"
         rel_scenario ""
         check "upstream merge $REL_MERGE: release fails" test "$rc" -ne 0
-        show_red 1
+        show_red 1 "$_want"
         check "upstream merge $REL_MERGE: stopped by its check" grep -q "$_want" "$W/release.out"
         check "upstream merge $REL_MERGE: no draft or upload request, nothing pushed" \
             sh -c '! grep -qE "^curl .*-X (POST|PATCH|DELETE)" "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3"' - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE"
@@ -273,7 +275,7 @@ STUB
         REL_STOP="${sc%%:*}"; _r="${sc#*:}"; _when="${_r%%:*}"; _want="${_r#*:}"
         rel_scenario ""
         check "stop check $REL_STOP: release fails" test "$rc" -ne 0
-        show_red 1
+        show_red 1 "$_want"
         check "stop check $REL_STOP: stopped by its check" grep -q "$_want" "$W/release.out"
         case "$_when" in
             before) check "stop check $REL_STOP: nothing published, nothing pushed" \
