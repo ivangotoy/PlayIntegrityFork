@@ -31,6 +31,7 @@
 - Include upstream change to run uninstall.sh only once and then remove it when skippersistprop is used
 - Include upstream autopif4 change to clear all its scratch files from the previous run
 - Include upstream Action change to drop KsuWebUI-SN support, which is no longer maintained
+- Fix autopif4 to stop when it cannot enter its work directory, instead of deleting and writing files relative to the directory it was started from
 
 ## Custom Fork v18
 

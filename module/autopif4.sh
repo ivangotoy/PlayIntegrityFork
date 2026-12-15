@@ -73,7 +73,7 @@ if [ "$DIR" = /data/adb/modules/playintegrityfork ]; then
   DIR=$DIR/autopif4;
   mkdir -p $DIR;
 fi;
-cd "$DIR";
+cd "$DIR" || die "Failed to enter $DIR";
 rm -f PIXEL_*;
 
 item "Crawling Android Developers for latest Pixel Beta device list ...";

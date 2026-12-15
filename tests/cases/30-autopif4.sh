@@ -94,6 +94,19 @@ check "unwritable migrate.sh output: stopped at the conversion" has_text "$W/aut
 check "unwritable migrate.sh output: live custom.pif.prop unchanged, no backup made" sh -c 'cmp -s "$1" "$2" && test ! -e "$1.bak"' - "$MOD/custom.pif.prop" "$W/old.prop"
 check "unwritable migrate.sh output: Play processes not killed" sh -c '! grep -q "^killall" "$1"' - "$W/calls.log"
 
+# the work directory cannot be made (a file in its place): autopif4 stops before it deletes, downloads
+# or installs anything relative to the directory it was started from
+new_root
+write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
+: > "$MOD/autopif4"
+mkdir -p "$W/start"
+echo keep > "$W/start/PIXEL_keep"
+(cd "$W/start" && USER=root HOME=/ "$TEST_SH" "$MOD/autopif4.sh") > "$W/autopif.out" 2>&1
+check "no work directory: autopif4 fails" test "$?" -ne 0
+check "no work directory: stopped at the work directory" has_text "$W/autopif.out" "Failed to enter $MOD/autopif4"
+check "no work directory: files in the starting directory kept, nothing installed beside it" \
+    sh -c 'test -f "$1/start/PIXEL_keep" && test ! -e "$1/custom.pif.prop" && test ! -e "$1/custom.pif.prop.new"' - "$W"
+
 # downloaded values with characters that break the config or sed sinks are refused
 new_root
 mkdir -p "$W/fix" && cp "$ROOT"/tests/fixtures/autopif4/* "$W/fix/"
