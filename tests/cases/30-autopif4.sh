@@ -41,6 +41,19 @@ check "second run exits 0" test "$?" -eq 0
 check "old config backed up" test -f "$C.bak"
 check "existing spoofSignature kept" has_line "$C" "spoofSignature=1"
 
+# -s/--strong over an existing config: spoofProvider is forced to 0 and, without Tricky Store, the
+# security_patch prop is commented out; without -s the existing spoofProvider stays
+new_root
+write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
+printf 'MODEL=Pixel Old\nspoofProvider=1\n' > "$MOD/custom.pif.prop"
+run_autopif -s
+check "-s with an existing config: exits 0" test "$?" -eq 0
+check "-s with an existing config: spoofProvider=0" has_line "$MOD/custom.pif.prop" "spoofProvider=0"
+check "-s with an existing config: security_patch commented out without Tricky Store" has_line "$MOD/custom.pif.prop" "#ro.build.version.security_patch=2025-01-05"
+printf 'MODEL=Pixel Old\nspoofProvider=1\n' > "$MOD/custom.pif.prop"
+run_autopif
+check "existing config without -s: spoofProvider=1 kept" has_line "$MOD/custom.pif.prop" "spoofProvider=1"
+
 # existing advanced settings are carried over as data, never run (payload only touches $W)
 new_root
 write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
