@@ -45,7 +45,7 @@ else
     if [ "$seed_ok" = 1 ]; then ok "scenario setup: fake forge seeded, main at a commit"
     else bad "scenario setup: fake forge seeded, main at a commit (seed rc=$seed_rc, main='$BASE')"; sed 's/^/    | /' "$W/seed.log"; fi
     OUTD="$W/build/.ci-out"; mkdir -p "$OUTD" "$W/mod"
-    printf '%s\n\n' "$BASE" > "$OUTD/src"
+    printf '%s\n' "$BASE" > "$OUTD/src"
     echo "" > "$OUTD/desc"
     printf 'id=zzmodule\nversion=v1\nversionCode=%s\nupdateJson=https://example.invalid/old.json\n' "$HBUILT" > "$W/mod/module.prop"
     echo 'echo hi' > "$W/mod/service.sh"
@@ -209,7 +209,7 @@ STUB
     # a build result naming another commit than the dispatched one (as a build that merged upstream
     # into main used to): the release publishes only the dispatched commit and stops before anything
     # is uploaded, published or pushed
-    rel_other_src() { [ "$1" = build ] && printf '%s\n\n' 0123456789abcdef0123456789abcdef01234567 > "$OUTD/src"; :; }
+    rel_other_src() { [ "$1" = build ] && printf '%s\n' 0123456789abcdef0123456789abcdef01234567 > "$OUTD/src"; :; }
     REL_HOOK=rel_other_src
     rel_scenario ""
     check "built sha not the dispatched commit: release fails" test "$rc" -ne 0
@@ -564,12 +564,12 @@ EOF
             esac \
             && git init -q --bare "$_m/up.git" && git push -q "$_m/up.git" up:main && git checkout -q main \
             && echo fork > fork.txt && git add fork.txt && git commit -q -m "fork change" \
-            && git rev-parse main > "$_m/base" && git rev-parse up > "$_m/up" ) > "$_m/setup.log" 2>&1 || _mrc=$?
+            && git rev-parse main > "$_m/base" ) > "$_m/setup.log" 2>&1 || _mrc=$?
         [ "$_mrc" = 0 ] || { bad "build step merge-$1: setup"; sed 's/^/    | /' "$_m/setup.log"; return; }
         : > "$_m/setpriv.log"
         (cd "$_m/w" && env PATH="$BW/bin:$BASE_PATH" SETPRIV_LOG="$_m/setpriv.log" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(cat "$_m/base")" bash .forgejo/module-ci.sh build "$_m/w") > "$_m/out.log" 2>&1 || _mrc=$?
-        _mb="$(cat "$_m/base")" _mu="$(cat "$_m/up")" _ms="$(head -n 1 "$_m/w/.ci-out/src" 2>/dev/null)"
+        _mb="$(cat "$_m/base")"
     }
     build_merge new
     check "build step merge-new: upstream commits not on main: fails" test "$_mrc" -ne 0
@@ -577,8 +577,8 @@ EOF
         sh -c 'grep -q "has commits not on main: merge and review them on main first" "$1/out.log" && test ! -e "$1/w/.ci-out/module.zip" && test "$(git -C "$1/w" rev-parse main)" = "$2"' - "$_m" "$_mb"
     build_merge in
     check "build step merge-in: exits 0" test "$_mrc" -eq 0
-    check "build step merge-in: upstream already merged, the dispatched commit is built" \
-        sh -c 'grep -q "already merged" "$1/out.log" && test "$2" = "$3" && test ! -e "$1/w/.ci-out/merge.bundle"' - "$_m" "$_ms" "$_mb"
+    check "build step merge-in: upstream already merged, the dispatched commit is built, .ci-out/src is its sha line alone" \
+        sh -c 'grep -q "already merged" "$1/out.log" && printf "%s\n" "$2" | cmp -s - "$1/w/.ci-out/src"' - "$_m" "$_mb"
 fi
 if command -v bash >/dev/null 2>&1; then
 # release env: an environment entry whose name is no shell identifier stays exported in bash and

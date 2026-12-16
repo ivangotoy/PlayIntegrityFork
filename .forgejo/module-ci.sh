@@ -97,7 +97,7 @@ if [ "$MODE" = build ]; then
         log "upstream $UP_SHA already merged"
         DESC="$UP_NAME@$UPSTREAM_BRANCH ${UP_SHA:0:12}"
     fi
-    printf '%s\n%s\n' "$SRC_SHA" "$UP_SHA" > "$OUT/src"
+    printf '%s\n' "$SRC_SHA" > "$OUT/src"
     # the build user's HOME and Gradle home live in this run's work tree (git-excluded, outside the
     # zipped files): no cache shared with other runs or repos
     mkdir -p "$WORK/.ci-home"
