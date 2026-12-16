@@ -172,6 +172,27 @@ check "hung image server: autopif4 exits 0" test "$rc" -eq 0
 check "hung image server: probe cut off ($((t1 - t0)) s, nc stub hangs 60 s)" test $((t1 - t0)) -lt 40
 check "hung image server: wget --spider fallback used" sh -c 'grep "^wget" "$1" | grep -q -- --spider' - "$W/calls.log"
 
+# a Canary build the Pixel bulletin has no row for (here 2025-02): the security patch level is
+# assumed from the build's month (the 5th) and the run says so
+new_root
+mkdir -p "$W/fix" && cp "$ROOT"/tests/fixtures/autopif4/* "$W/fix/"
+sed -i 's/"canary-202501"/"canary-202502"/' "$W/fix/station-zzdev_beta.json"
+write_fetch_stubs "$W/fix"
+run_autopif
+check "build not in the bulletin: autopif4 exits 0" test "$?" -eq 0
+check "build not in the bulletin: SECURITY_PATCH assumed from the build's month" has_line "$MOD/custom.pif.prop" "SECURITY_PATCH=2025-02-05"
+check "build not in the bulletin: the assumption is reported" has_text "$W/autopif.out" "Assuming probable security patch level"
+
+# neither the nc probe nor the wget --spider fallback returns Last-Modified: release and expiry
+# dates are written as Unknown and the run says so
+new_root
+write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
+sed -i 's/Last-Modified: Tue, 07 Jan 2025 10:00:00 GMT/X-Other: 1/' "$W/bin/wget" "$W/bin/nc"
+run_autopif
+check "no Last-Modified header: autopif4 exits 0" test "$?" -eq 0
+check "no Last-Modified header: dates written as Unknown" sh -c 'grep -q "Canary Released: Unknown" "$1" && grep -q "Estimated Expiry: Unknown" "$1"' - "$MOD/custom.pif.prop"
+check "no Last-Modified header: reported" has_text "$W/autopif.out" "Failed to determine Release Date from HTTP headers"
+
 # action.sh runs autopif4 with device matching unless skipmatchdevice exists
 new_root
 write_fetch_stubs "$ROOT/tests/fixtures/autopif4"
