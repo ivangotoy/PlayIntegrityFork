@@ -28,7 +28,8 @@
 #   release_files()                 optional, release step: writes extra fork-only files for the
 #                                   update.json commit (in-app update feeds) and lists them in
 #                                   RELEASE_FILES; sees VERSION VC TAG ZIP_NAME ZIP_URL ZIP_SHA ZIP_SIZE
-#                                   BUILT_VERSION SRC_SHA BODY CHANGELOG_URL UPDATE_URL
+#                                   BUILT_VERSION SRC_SHA BODY CHANGELOG_URL UPDATE_URL; runs once
+#                                   per update.json push attempt (up to 5, on a fresh main)
 set -euo pipefail
 # a top-level command that stops the script under set -e names its line: some stop it without a
 # message of their own (a read at the end of a build result file, a pipeline cut by a signal); a
