@@ -139,13 +139,13 @@ STUB
     check "uploaded zip points updateJson at the forge" sh -c 'unzip -p "$1" module.prop | grep -qx "updateJson=$2"' - "$W/state/asset.zip" "file://$F/$R/raw/branch/main/.forgejo/update.json"
     check "API calls were made" grep -q '^curl .*/api/v1/' "$W/argv.log"
     check "token never appears in curl/git argv" sh -c '! grep -qF "$1" "$2"' - "$TOKEN" "$W/argv.log"
-    # a build source file that ends before its second line (build-user data) is judged by the source
+    # a build source file that ends before its line end (build-user data) is judged by the source
     # sha check, which names the problem, not stopped by the read hitting its end under set -e
-    printf 'not-a-sha\n' > "$W/build/.ci-out/src"
+    printf 'not-a-sha' > "$W/build/.ci-out/src"
     (cd "$W/run" && SERVER_URL="file://$F" REPOSITORY="$R" BASE_SHA="$BASE" RELEASE_TOKEN="$TOKEN" RUN_NUMBER=6 \
         bash "$ROOT/.forgejo/module-ci.sh" release "$W/build") > "$W/short-src.out" 2>&1
-    check "one-line build source file: release fails" test "$?" -ne 0
-    check "one-line build source file: stopped by the source sha check" grep -qx "ERROR: bad source sha" "$W/short-src.out"
+    check "build source file without a line end: release fails" test "$?" -ne 0
+    check "build source file without a line end: stopped by the source sha check" grep -qx "ERROR: bad source sha" "$W/short-src.out"
 
     # the published update.json (at the dispatched commit) already holds the code this build would get:
     # the release goes one above it, in the zip, the release text and update.json
@@ -347,11 +347,6 @@ EOF
     { printf 'id=x\nversion=v1-first\n'; awk 'BEGIN { for (i = 0; i < 40000; i++) print "version=v0-dup" }'; } > "$PGD/module.prop"
     pg_out=$(bash -c 'set -euo pipefail; eval "$(sed -n "/^prop_get() /p" "$1")"; v="$(prop_get version "$2")"; echo "v=$v"' _ "$ROOT/.forgejo/module-ci.sh" "$PGD/module.prop" 2>&1); pg_rc=$?
     check "release: prop_get of a key on 40000 lines under pipefail: the first value, no SIGPIPE exit" [ "$pg_rc:$pg_out" = "0:v=v1-first" ]
-    # module-ci.sh reading a .ci-out/src that ends before its second line (build-user data): judged by the
-    # source sha check with its error, not ended in silence by the read under set -e
-    printf 'not-a-sha\n' > "$PGD/src"
-    src_out=$(OUT="$PGD" bash -c 'set -euo pipefail; eval "$(sed -n "/^die() /p; /^{ read -r SRC_SHA/p; /^\[\[ \"\$SRC_SHA\" =~/p" "$1")"' _ "$ROOT/.forgejo/module-ci.sh" 2>&1); src_rc=$?
-    check "release: a .ci-out/src without its second line: stopped by the source sha check, with its error" [ "$src_rc:$src_out" = "1:ERROR: bad source sha" ]
 
     # module-ci.sh notes() and the body lines after it, cut from the script and run in a release clone
     # whose update.json names the last release 1.0-ci4: the changelog section headed "... after 1.0-ci4"
