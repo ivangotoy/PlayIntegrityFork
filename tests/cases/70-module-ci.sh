@@ -206,53 +206,19 @@ STUB
         check "$_k $_v: nothing uploaded or published" test ! -e "$W/state/asset.zip" -a ! -e "$W/state/published"
     done
 
-    # a build that merged upstream (src line 2 = the upstream sha, merge.bundle = BASE..main): the
-    # release checks the merge, pushes it to main and publishes at it. REL_MERGE picks the build
-    # result: ok, or one a check must stop before anything is pushed or published
-    rel_merge_hook() {
-        if [ "$1" = seed ]; then
-            printf 'UPSTREAM_URL=%s\nUPSTREAM_BRANCH=main\n' "$W/up.git" >> "$W/seed/.forgejo/module-ci.conf"
-            return 0
-        fi
-        _rm=0
-        ( git clone -q "$F/$R.git" "$W/m" && cd "$W/m" && git config user.name t && git config user.email t@example.invalid \
-            && git checkout -q -b up "$BASE" && echo up > up.txt && git add up.txt && git commit -q -m "upstream change" \
-            && git init -q --bare "$W/up.git" && git push -q "$W/up.git" up:main && git checkout -q main \
-            && case "$REL_MERGE" in
-                parents) git checkout -q --detach up && git merge -q --no-ff -m "Merge fork" main && git branch -q -f main HEAD \
-                    && git checkout -q main ;;
-                tree) git merge -q --no-ff --no-commit up && echo extra > extra.txt && git add extra.txt && git commit -q -m "Merge upstream" ;;
-                trailer) git merge -q --no-ff -m "Merge upstream" -m "Co-authored-by: t <t@example.invalid>" up ;;
-                *) git merge -q --no-ff -m "Merge upstream" up ;;
-            esac \
-            && SRC="$(git rev-parse main)" && UP="$(git rev-parse up)" \
-            && case "$REL_MERGE" in
-                tip) git commit -q --allow-empty -m later ;;
-                offup) git push -q -f "$W/up.git" "$BASE:refs/heads/main" ;;
-                badup) UP=zz ;;
-            esac \
-            && git bundle create -q "$OUTD/merge.bundle" "$BASE..main" && printf '%s\n%s\n' "$SRC" "$UP" > "$OUTD/src"
-        ) > "$W/merge.log" 2>&1 || _rm=$?
-        SRC="$(head -n 1 "$OUTD/src")"
-        [ "$_rm" = 0 ] || { bad "release merge $REL_MERGE: build output set up"; sed 's/^/    | /' "$W/merge.log"; }
-    }
-    REL_HOOK=rel_merge_hook
-    REL_MERGE=ok; rel_scenario ""
-    check "upstream merge: release exits 0" test "$rc" -eq 0
-    show_red 0
-    check "upstream merge: published at the merge commit" test "$(cat "$W/state/published" 2>/dev/null)" = "$SRC"
-    check "upstream merge: merge pushed to main" git --git-dir="$F/$R.git" merge-base --is-ancestor "$SRC" main
-    for sc in "offup:is not on upstream main" "badup:bad upstream sha" "tip:bundle tip differs from the built sha" \
-        "parents:merge parents differ" "tree:merge tree differs" "trailer:trailer in merge message"; do
-        REL_MERGE="${sc%%:*}"; _want="${sc#*:}"
-        rel_scenario ""
-        check "upstream merge $REL_MERGE: release fails" test "$rc" -ne 0
-        show_red 1 "$_want"
-        check "upstream merge $REL_MERGE: stopped by its check" grep -q "$_want" "$W/release.out"
-        check "upstream merge $REL_MERGE: no draft or upload request, nothing pushed" \
-            sh -c '! grep -qE "^curl .*-X (POST|PATCH|DELETE)" "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3"' - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE"
-        check "upstream merge $REL_MERGE: nothing uploaded or published" test ! -e "$W/state/asset.zip" -a ! -e "$W/state/published"
-    done
+    # a build result naming another commit than the dispatched one (as a build that merged upstream
+    # into main used to): the release publishes only the dispatched commit and stops before anything
+    # is uploaded, published or pushed
+    rel_other_src() { [ "$1" = build ] && printf '%s\n\n' 0123456789abcdef0123456789abcdef01234567 > "$OUTD/src"; :; }
+    REL_HOOK=rel_other_src
+    rel_scenario ""
+    check "built sha not the dispatched commit: release fails" test "$rc" -ne 0
+    show_red 1 "is not the dispatched commit"
+    check "built sha not the dispatched commit: stopped by its check" grep -q "is not the dispatched commit $BASE" "$W/release.out"
+    check "built sha not the dispatched commit: no draft or upload request, nothing pushed or published" \
+        sh -c '! grep -qE "^curl .*-X (POST|PATCH|DELETE)" "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3" && test ! -e "$4"' \
+        - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE" "$W/state/published"
+    REL_HOOK=""
 
     # a build description of several lines: the release text gets its first line, and the release does
     # not stop when the reader of that line exits before the writer has written everything (under
@@ -565,9 +531,9 @@ EOF
     check "build step build-env: SERVER_URL, REPOSITORY and HOME (.ci-home) reach the build user" \
         sh -c 'grep -qx "SERVER_URL=https://forge.invalid" "$1" && grep -qx "REPOSITORY=owner/repo" "$1" && grep -qx "HOME=$2/.ci-home" "$1"' - "$_be" "$BW/build-env"
 
-    # build step with an upstream: build merges UPSTREAM_BRANCH of UPSTREAM_URL into main, writes the
-    # built and the upstream sha to $OUT/src and bundles BASE..main for the release step; an upstream
-    # already in main is not merged again; a conflict stops the build. build_merge <new|in|conflict>
+    # build step with an upstream: upstream commits are merged and reviewed on main first. An upstream
+    # UPSTREAM_BRANCH already in main: the dispatched commit is built; one with commits not on main:
+    # the build stops before building, nothing merged. build_merge <new|in>
     build_merge() {
         _m="$BW/merge-$1"; mkdir -p "$_m/w/.forgejo"
         cp "$ROOT/.forgejo/module-ci.sh" "$_m/w/.forgejo/"
@@ -578,13 +544,9 @@ EOF
             && git add -A && git commit -q -m base && git checkout -q -b up \
             && case "$1" in
                 new) echo up > up.txt && git add up.txt && git commit -q -m "upstream change" ;;
-                conflict) echo up > f.txt && git commit -q -am "upstream change" ;;
             esac \
             && git init -q --bare "$_m/up.git" && git push -q "$_m/up.git" up:main && git checkout -q main \
-            && case "$1" in
-                conflict) echo fork > f.txt && git commit -q -am "fork change" ;;
-                *) echo fork > fork.txt && git add fork.txt && git commit -q -m "fork change" ;;
-            esac \
+            && echo fork > fork.txt && git add fork.txt && git commit -q -m "fork change" \
             && git rev-parse main > "$_m/base" && git rev-parse up > "$_m/up" ) > "$_m/setup.log" 2>&1 || _mrc=$?
         [ "$_mrc" = 0 ] || { bad "build step merge-$1: setup"; sed 's/^/    | /' "$_m/setup.log"; return; }
         : > "$_m/setpriv.log"
@@ -593,18 +555,13 @@ EOF
         _mb="$(cat "$_m/base")" _mu="$(cat "$_m/up")" _ms="$(head -n 1 "$_m/w/.ci-out/src" 2>/dev/null)"
     }
     build_merge new
-    check "build step merge-new: exits 0" test "$_mrc" -eq 0
-    check "build step merge-new: src holds the merge and the upstream sha" \
-        sh -c 'test "$(sed -n 2p "$1")" = "$2" && test "$(git -C "$3" rev-parse "$4^1" "$4^2" | tr "\n" " ")" = "$5 $2 "' - "$_m/w/.ci-out/src" "$_mu" "$_m/w" "$_ms" "$_mb"
-    check "build step merge-new: merge.bundle holds main at the merge" \
-        sh -c 'git -C "$1" bundle list-heads "$1/.ci-out/merge.bundle" | grep -qx "$2 refs/heads/main"' - "$_m/w" "$_ms"
+    check "build step merge-new: upstream commits not on main: fails" test "$_mrc" -ne 0
+    check "build step merge-new: stopped before building, with its message; nothing merged" \
+        sh -c 'grep -q "has commits not on main: merge and review them on main first" "$1/out.log" && test ! -e "$1/w/.ci-out/module.zip" && test "$(git -C "$1/w" rev-parse main)" = "$2"' - "$_m" "$_mb"
     build_merge in
     check "build step merge-in: exits 0" test "$_mrc" -eq 0
     check "build step merge-in: upstream already merged, the dispatched commit is built" \
         sh -c 'grep -q "already merged" "$1/out.log" && test "$2" = "$3" && test ! -e "$1/w/.ci-out/merge.bundle"' - "$_m" "$_ms" "$_mb"
-    build_merge conflict
-    check "build step merge-conflict: fails" test "$_mrc" -ne 0
-    check "build step merge-conflict: stopped by the merge" grep -q "merge conflict with upstream" "$_m/out.log"
 fi
 if command -v bash >/dev/null 2>&1; then
 # release env: an environment entry whose name is no shell identifier stays exported in bash and

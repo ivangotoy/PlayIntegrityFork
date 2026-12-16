@@ -219,7 +219,7 @@ Check out my other great KernelSU modules here: https://git.digtvbg.com/explore/
 
 ## About this fork's releases and tests
 
-Releases of this fork are published at https://git.digtvbg.com/ivangotoy/PlayIntegrityFork/releases. Each release merges the upstream source into the fork's `main`, builds the module and publishes the zip. The zip's `module.prop` gets:
+Releases of this fork are published at https://git.digtvbg.com/ivangotoy/PlayIntegrityFork/releases. Each release builds the module from the fork's `main` and publishes the zip; it stops while upstream has commits not merged into `main` (they are merged and reviewed there first). The zip's `module.prop` gets:
 - `updateJson` set to https://git.digtvbg.com/ivangotoy/PlayIntegrityFork/raw/branch/main/.forgejo/update.json, so root managers offer later releases of this fork as updates;
 - a version with a `-ciN` suffix, where N is the number of the release run;
 - a `versionCode` of the built versionCode plus a fixed offset, raised when needed to one above the highest versionCode already published, so every release installs as an update.
