@@ -220,6 +220,26 @@ STUB
         - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE" "$W/state/published"
     REL_HOOK=""
 
+    # a top-level command that fails without a message of its own (here the copy of the build's zip
+    # into the release dir, by a cp stub) stops the release with the ERR trap's line, which names the
+    # script line, before anything is uploaded, published or pushed
+    rel_cp_hook() {
+        [ "$1" = build ] || return 0
+        _rcp="$(command -v cp)"
+        printf '#!/bin/sh\ncase "$2" in */rel/module.zip) exit 1 ;; esac\nexec "%s" "$@"\n' "$_rcp" > "$W/bin/cp"
+        chmod 755 "$W/bin/cp"
+    }
+    _cpl="$(grep -n '^cp "$OUT/module.zip" "$REL/module.zip"$' "$ROOT/.forgejo/module-ci.sh" | cut -d: -f1)"
+    REL_HOOK=rel_cp_hook; rel_scenario ""
+    check "failed copy of the build's zip: release fails" test "$rc" -ne 0
+    show_red 1 "ERROR: line $_cpl exited 1"
+    check "failed copy of the build's zip: the ERR trap names its line" \
+        sh -c 'test -n "$2" && grep -qx "ERROR: line $2 exited 1" "$1"' - "$W/release.out" "$_cpl"
+    check "failed copy of the build's zip: no draft or upload request, nothing pushed or published" \
+        sh -c '! grep -qE "^curl .*-X (POST|PATCH|DELETE)" "$1" && test "$(git --git-dir="$2" rev-parse main)" = "$3" && test ! -e "$4"' \
+        - "$W/argv.log" "$F/$R.git" "$TIP_BEFORE" "$W/state/published"
+    REL_HOOK=""
+
     # a build description of several lines: the release text gets its first line, and the release does
     # not stop when the reader of that line exits before the writer has written everything (under
     # pipefail a writer killed by SIGPIPE, as the CI image's head -c sometimes is, stopped the release).
