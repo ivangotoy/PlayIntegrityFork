@@ -530,6 +530,8 @@ EOF
         sh -c 'test -s "$1" && ! grep -q -e zz-fixture -e "^FORGEJO_TOKEN=" -e "^GITHUB_TOKEN=" -e "^RELEASE_TOKEN=" -e "^X-TOKEN=" -e "^BASH_FUNC_" "$1"' - "$_be"
     check "build step build-env: SERVER_URL, REPOSITORY and HOME (.ci-home) reach the build user" \
         sh -c 'grep -qx "SERVER_URL=https://forge.invalid" "$1" && grep -qx "REPOSITORY=owner/repo" "$1" && grep -qx "HOME=$2/.ci-home" "$1"' - "$_be" "$BW/build-env"
+    check "build step build-env: GRADLE_USER_HOME in the run's own .ci-home, no runner cache" \
+        grep -qx "GRADLE_USER_HOME=$BW/build-env/.ci-home/gradle" "$_be"
 
     # build step with an upstream: upstream commits are merged and reviewed on main first. An upstream
     # UPSTREAM_BRANCH already in main: the dispatched commit is built; one with commits not on main:
