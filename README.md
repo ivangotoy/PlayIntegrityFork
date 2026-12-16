@@ -224,6 +224,8 @@ Releases of this fork are published at https://git.digtvbg.com/ivangotoy/PlayInt
 - a version with a `-ciN` suffix, where N is the number of the release run;
 - a `versionCode` of the built versionCode plus a fixed offset, raised when needed to one above the highest versionCode already published, so every release installs as an update.
 
+A release's notes also list the `CHANGELOG.md` section whose heading ends in `after <version of the previous release>`, for example `#### Fork build after v19(190001)-CI-ci19`, up to the next heading or `---` line; a release with no such section has none.
+
 The module scripts, the native code, the WebUI and the release script have an offline test suite; the module scripts run against stubs in a fake root (no device and no network needed):
 - `sh tests/run.sh` runs every case; `TEST_SH` selects the shell that runs the module scripts (default `sh`), e.g. `TEST_SH=mksh sh tests/run.sh`.
 - Checks whose tools are missing are counted as skips:
