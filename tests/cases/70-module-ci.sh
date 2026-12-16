@@ -52,7 +52,9 @@ else
     (cd "$W/mod" && zip -qr9 "$OUTD/module.zip" .)
     [ -z "$REL_HOOK" ] || "$REL_HOOK" build
     REALGIT="$(command -v git)"
-    printf '#!/bin/sh\nprintf "git %%s\\n" "$*" >> "%s"\nexec "%s" "$@"\n' "$W/argv.log" "$REALGIT" > "$W/bin/git"
+    # state flag lost-push-reply: the next push to main lands, then reports a failure (a lost reply)
+    printf '#!/bin/sh\nprintf "git %%s\\n" "$*" >> "%s"\ncase "$*" in *" HEAD:refs/heads/main") if [ -f "%s/lost-push-reply" ]; then rm -f "%s/lost-push-reply"; "%s" "$@" || exit; exit 1; fi ;; esac\nexec "%s" "$@"\n' \
+        "$W/argv.log" "$W/state" "$W/state" "$REALGIT" "$REALGIT" > "$W/bin/git"
     printf '#!/bin/sh\nS="%s"; F="%s"; R="%s"; TOKEN="%s"; LOG="%s"\n' "$W/state" "$F" "$R" "$TOKEN" "$W/argv.log" > "$W/bin/curl"
     cat >> "$W/bin/curl" <<'STUB'
 printf 'curl %s\n' "$*" >> "$LOG"
@@ -305,6 +307,51 @@ STUB
             after) check "stop check $REL_STOP: update.json not committed" test "$(git --git-dir="$F/$R.git" rev-parse main)" = "$TIP_BEFORE" ;;
         esac
     done
+    REL_HOOK=""
+
+    # update.json push race: another commit lands on main between the release's fetch and its push of
+    # update.json (here from release_files(), which runs in between), so the push is refused. The
+    # release fetches the new main and commits again on it, up to 5 pushes; a push whose reply was
+    # lost (it landed) is not committed twice.
+    race_hook() {
+        [ "$1" = seed ] || return 0
+        _rg="$(command -v git)"
+        cat >> "$W/seed/.forgejo/module-ci.conf" <<EOF
+release_files() {
+    [ ! -e "$W/state/raced" ] || [ -e "$W/state/race-always" ] || return 0
+    : > "$W/state/raced"
+    rm -rf "$W/foreign"
+    "$_rg" clone -q "$F/$R.git" "$W/foreign" && echo x >> "$W/foreign/foreign.txt" && "$_rg" -C "$W/foreign" add foreign.txt \\
+        && "$_rg" -C "$W/foreign" -c user.name=f -c user.email=f@example.invalid -c commit.gpgsign=false commit -q -m foreign \\
+        && "$_rg" -C "$W/foreign" push -q origin HEAD:main
+}
+EOF
+    }
+    race_pushes() { grep -c '^git push -q origin HEAD:refs/heads/main$' "$W/argv.log"; }
+    REL_HOOK=race_hook
+    rel_scenario ""
+    check "update.json push race once: release exits 0" test "$rc" -eq 0
+    show_red 0
+    check "update.json push race once: update.json committed on top of the foreign commit, new versionCode" \
+        sh -c 'test "$(git --git-dir="$1" rev-parse main^)" = "$(git -C "$2" rev-parse HEAD)" && git --git-dir="$1" show main:.forgejo/update.json | grep -q "\"versionCode\": 100"' - "$F/$R.git" "$W/foreign"
+    check "update.json push race once: main = seed, foreign commit, update.json; refused push logged" \
+        sh -c 'test "$(git --git-dir="$1" rev-list --count main)" = 3 && grep -q "push of update.json refused (attempt 1)" "$2"' - "$F/$R.git" "$W/release.out"
+    rel_race_always() { : > "$W/state/race-always"; race_hook "$1"; }
+    REL_HOOK=rel_race_always
+    rel_scenario ""
+    check "update.json push race every time: release fails" test "$rc" -ne 0
+    show_red 1 "push of update.json failed"
+    check "update.json push race every time: stopped after 5 pushes, published, update.json not on main" \
+        sh -c 'grep -q "push of update.json failed" "$1" && test "$2" = 5 && test -e "$3" && ! git --git-dir="$4" cat-file -e main:.forgejo/update.json' \
+        - "$W/release.out" "$(race_pushes)" "$W/state/published" "$F/$R.git"
+    rel_lost_reply() { [ "$1" = build ] && : > "$W/state/lost-push-reply"; :; }
+    REL_HOOK=rel_lost_reply
+    rel_scenario ""
+    check "update.json push with a lost reply: release exits 0" test "$rc" -eq 0
+    show_red 0
+    check "update.json push with a lost reply: one update.json commit, not pushed again" \
+        sh -c 'test "$(git --git-dir="$1" log --format=%s main | grep -c "^update.json: ")" = 1 && test "$2" = 1 && grep -q "update.json already in main" "$3"' \
+        - "$F/$R.git" "$(race_pushes)" "$W/release.out"
     REL_HOOK=""
 
     # module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
