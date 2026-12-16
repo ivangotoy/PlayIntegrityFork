@@ -306,6 +306,41 @@ STUB
         esac
     done
     REL_HOOK=""
+
+    # module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
+    # a key with many lines (module.prop in the zip is build-user data), not a SIGPIPE exit (status 141,
+    # no error line) from a reader that quits after line 1
+    case_dir PGD
+    { printf 'id=x\nversion=v1-first\n'; awk 'BEGIN { for (i = 0; i < 40000; i++) print "version=v0-dup" }'; } > "$PGD/module.prop"
+    pg_out=$(bash -c 'set -euo pipefail; eval "$(sed -n "/^prop_get() /p" "$1")"; v="$(prop_get version "$2")"; echo "v=$v"' _ "$ROOT/.forgejo/module-ci.sh" "$PGD/module.prop" 2>&1); pg_rc=$?
+    check "release: prop_get of a key on 40000 lines under pipefail: the first value, no SIGPIPE exit" [ "$pg_rc:$pg_out" = "0:v=v1-first" ]
+    # module-ci.sh reading a .ci-out/src that ends before its second line (build-user data): judged by the
+    # source sha check with its error, not ended in silence by the read under set -e
+    printf 'not-a-sha\n' > "$PGD/src"
+    src_out=$(OUT="$PGD" bash -c 'set -euo pipefail; eval "$(sed -n "/^die() /p; /^{ read -r SRC_SHA/p; /^\[\[ \"\$SRC_SHA\" =~/p" "$1")"' _ "$ROOT/.forgejo/module-ci.sh" 2>&1); src_rc=$?
+    check "release: a .ci-out/src without its second line: stopped by the source sha check, with its error" [ "$src_rc:$src_out" = "1:ERROR: bad source sha" ]
+
+    # module-ci.sh notes() and the body lines after it, cut from the script and run in a release clone
+    # whose update.json names the last release 1.0-ci4: the changelog section headed "... after 1.0-ci4"
+    # as written (backticks, $, quotes, a versionCode line) after a blank line, not the older section or
+    # what follows "---"; with no such section the body stays as it was
+    case_dir NTD
+    rm -rf "$NTD"; mkdir -p "$NTD"; git init -q "$NTD"
+    printf '%s\n' '{"version": "1.0-ci4", "versionCode": 5}' > "$NTD/u.json"
+    printf '%s\n' '# Changelog' '' '### Fork fixes after 1.0-ci3' '' '* an older fix' '' '### Fork fixes after 1.0-ci4' '' \
+        '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999' '' '---' '' '## 0.9' '' '* upstream text' > "$NTD/CL.md"
+    (cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
+    nt_prog='/^notes() {/,/^\[ -z "$NOTES" \] || BODY=/p'
+    nt_run() { (cd "$NTD" && CHANGELOG_PATH=CL.md UPDATE_JSON_PATH=u.json SRC_SHA="$(git rev-parse HEAD)" BODY="$(printf 'Built by module-release #1.\nversionCode 6')" \
+        bash -c 'set -euo pipefail; eval "$(sed -n "$2" "$1")"; printf "%s" "$BODY"' _ "$ROOT/.forgejo/module-ci.sh" "$nt_prog" 2>&1); }
+    nt_got=$(nt_run)
+    nt_want=$(printf '%s\n' 'Built by module-release #1.' 'versionCode 6' '' '### Fork fixes after 1.0-ci4' '' '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999')
+    printf '%s\n' '{"version": "1.0-ci5", "versionCode": 6}' > "$NTD/u.json"
+    (cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
+    nt_none=$(nt_run)
+    nt_none_want=$(printf 'Built by module-release #1.\nversionCode 6')
+    check "release body: the changelog section after the last release, as written, after a blank line; not the older one or what follows ---" [ "$nt_got" = "$nt_want" ]
+    check "release body: no changelog section after the last release: the body as it was" [ "$nt_none" = "$nt_none_want" ]
 fi
 
 # release cleanup deletes only a release the forge still reports as a draft. The publish PATCH may be
@@ -581,38 +616,3 @@ fi
 else
     skip "release token environment (no bash)"
 fi
-
-# module-ci.sh prop_get under pipefail, cut from the script and run as it runs it: the first value of
-# a key with many lines (module.prop in the zip is build-user data), not a SIGPIPE exit (status 141,
-# no error line) from a reader that quits after line 1
-case_dir PGD
-{ printf 'id=x\nversion=v1-first\n'; awk 'BEGIN { for (i = 0; i < 40000; i++) print "version=v0-dup" }'; } > "$PGD/module.prop"
-pg_out=$(bash -c 'set -euo pipefail; eval "$(sed -n "/^prop_get() /p" "$1")"; v="$(prop_get version "$2")"; echo "v=$v"' _ "$ROOT/.forgejo/module-ci.sh" "$PGD/module.prop" 2>&1); pg_rc=$?
-check "release: prop_get of a key on 40000 lines under pipefail: the first value, no SIGPIPE exit" [ "$pg_rc:$pg_out" = "0:v=v1-first" ]
-# module-ci.sh reading a .ci-out/src that ends before its second line (build-user data): judged by the
-# source sha check with its error, not ended in silence by the read under set -e
-printf 'not-a-sha\n' > "$PGD/src"
-src_out=$(OUT="$PGD" bash -c 'set -euo pipefail; eval "$(sed -n "/^die() /p; /^{ read -r SRC_SHA/p; /^\[\[ \"\$SRC_SHA\" =~/p" "$1")"' _ "$ROOT/.forgejo/module-ci.sh" 2>&1); src_rc=$?
-check "release: a .ci-out/src without its second line: stopped by the source sha check, with its error" [ "$src_rc:$src_out" = "1:ERROR: bad source sha" ]
-
-# module-ci.sh notes() and the body lines after it, cut from the script and run in a release clone
-# whose update.json names the last release 1.0-ci4: the changelog section headed "... after 1.0-ci4"
-# as written (backticks, $, quotes, a versionCode line) after a blank line, not the older section or
-# what follows "---"; with no such section the body stays as it was
-case_dir NTD
-rm -rf "$NTD"; mkdir -p "$NTD"; git init -q "$NTD"
-printf '%s\n' '{"version": "1.0-ci4", "versionCode": 5}' > "$NTD/u.json"
-printf '%s\n' '# Changelog' '' '### Fork fixes after 1.0-ci3' '' '* an older fix' '' '### Fork fixes after 1.0-ci4' '' \
-    '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999' '' '---' '' '## 0.9' '' '* upstream text' > "$NTD/CL.md"
-(cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
-nt_prog='/^notes() {/,/^\[ -z "$NOTES" \] || BODY=/p'
-nt_run() { (cd "$NTD" && CHANGELOG_PATH=CL.md UPDATE_JSON_PATH=u.json SRC_SHA="$(git rev-parse HEAD)" BODY="$(printf 'Built by module-release #1.\nversionCode 6')" \
-    bash -c 'set -euo pipefail; eval "$(sed -n "$2" "$1")"; printf "%s" "$BODY"' _ "$ROOT/.forgejo/module-ci.sh" "$nt_prog" 2>&1); }
-nt_got=$(nt_run)
-nt_want=$(printf '%s\n' 'Built by module-release #1.' 'versionCode 6' '' '### Fork fixes after 1.0-ci4' '' '* a `ctl.sh` fix for $HOME "quoted"' 'versionCode 9999')
-printf '%s\n' '{"version": "1.0-ci5", "versionCode": 6}' > "$NTD/u.json"
-(cd "$NTD" && git add -A && git -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm c)
-nt_none=$(nt_run)
-nt_none_want=$(printf 'Built by module-release #1.\nversionCode 6')
-check "release body: the changelog section after the last release, as written, after a blank line; not the older one or what follows ---" [ "$nt_got" = "$nt_want" ]
-check "release body: no changelog section after the last release: the body as it was" [ "$nt_none" = "$nt_none_want" ]
