@@ -68,8 +68,9 @@ CPPEOF
         printf '{"A":["x"],"MODEL":"Pixel Test","O":{"MODEL":"y"},"ro.x":["1"],"spoofBuild":["0"],"PRODUCT":"p"}' > "$N/in"
         nested "a list and an object are left out, the rest stays" \
             '{"MODEL":"Pixel Test","PRODUCT":"p"} build=1 props=0'
-        deep="$(head -c 200000 /dev/zero | tr '\0' '[')"; peed="$(head -c 200000 /dev/zero | tr '\0' ']')"
-        { printf 'MODEL=Pixel Test\nNOTE=x","y":%s' "$deep"; printf '%s,"z":"\n' "$peed"; } > "$N/in"
+        # not in one argument of printf: no builtin in some mksh, and the kernel refuses one that long
+        { printf 'MODEL=Pixel Test\nNOTE=x","y":'; head -c 200000 /dev/zero | tr '\0' '['
+          head -c 200000 /dev/zero | tr '\0' ']'; printf ',"z":"\n'; } > "$N/in"
         nested "200000 levels in one line of a prop file" \
             '{"MODEL":"Pixel Test","NOTE":"x","z":""} build=1 props=0'
     else
