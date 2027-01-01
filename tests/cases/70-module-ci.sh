@@ -444,9 +444,14 @@ else
     case_dir BW; mkdir -p "$BW/bin"
     cat > "$BW/bin/setpriv" <<'EOF'
 #!/usr/bin/env bash
+# the kill gets PATH only: the log it writes to is the one "current" beside this stub names
+_d="$(dirname "$0")"; SETPRIV_LOG="$(cat "$_d/current")"
 case " $* " in
     *" kill "*)
         echo "kill-requested $*" >> "$SETPRIV_LOG"
+        env > "$SETPRIV_LOG.env"
+        # a kill that fails: its exit status is in kill.rc
+        [ ! -f "$_d/kill.rc" ] || { echo "kill-failed $(cat "$_d/kill.rc")" >> "$SETPRIV_LOG"; exit "$(cat "$_d/kill.rc")"; }
         while [ $# -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done
         if [ "$#" -eq 3 ] && [ "$1 $2 $3" = "kill -9 -1" ]; then set -- -1
         elif [ "$#" -eq 4 ] && [ "$1 $2 $3 $4" = "kill -9 -- -1" ]; then set -- -- -1
@@ -477,13 +482,13 @@ EOF
             printf 'build() { %s; }\n' "$_bsb" > "$_b/.forgejo/module-ci.conf"
         fi
         (cd "$_b" && git init -q && git add -A && git -c user.name=t -c user.email=t@example.invalid commit -qm t) > /dev/null 2>&1
-        : > "$_b/setpriv.log"
+        : > "$_b/setpriv.log"; echo "$_b/setpriv.log" > "$BW/bin/current"
         if [ "$(PATH="$BW/bin:$BASE_PATH" command -v setpriv)" != "$BW/bin/setpriv" ]; then
             bad "build step $_bsn: setpriv stub not first on PATH, not run"; return
         fi
         _rc=0
         # build_rc=1 from the caller's environment must not turn a good build into a failed one
-        (cd "$_b" && env PATH="$BW/bin:$BASE_PATH" SETPRIV_LOG="$_b/setpriv.log" SERVER_URL=https://forge.invalid build_rc=1 \
+        (cd "$_b" && env PATH="$BW/bin:$BASE_PATH" SERVER_URL=https://forge.invalid build_rc=1 \
             REPOSITORY=owner/repo BASE_SHA="$(git rev-parse HEAD)" "$@" bash .forgejo/module-ci.sh build "$_b") > "$_b/out.log" 2>&1 || _rc=$?
         if [ "$_bsn" = ok ]; then _want=0; [ -f "$_b/.ci-out/module.zip" ] && _res=zip || _res=missing
         elif [ "$_bsn" = failed ]; then _want=1; grep -q "stub build failed" "$_b/out.log" && _res=stub-failure || _res=missing
@@ -491,7 +496,7 @@ EOF
         else _want=0; grep -qx "==> build done" "$_b/out.log" && _res=done || _res=missing; fi
         if [ "$([ "$_rc" = 0 ] && echo 0 || echo 1)" = "$_want" ] && [ "$_res" != missing ] \
             && ! grep -q "unbound variable" "$_b/out.log" && grep -qx 'kill-requested --reuid=1000 --regid=1000 --clear-groups kill -9 -- -1' "$_b/setpriv.log" \
-            && { grep -qx 'kill-parse-rc 0' "$_b/setpriv.log" \
+            && { [ -f "$BW/bin/kill.rc" ] || grep -qx 'kill-parse-rc 0' "$_b/setpriv.log" \
                 || { [ "${PIF_TEST_REAL_KILL:-0}" != 1 ] && grep -qx 'kill-parse-skipped' "$_b/setpriv.log"; }; }; then
             ok "module-ci.sh build step $_bsn: exit as expected, build user's processes killed"
         else
@@ -548,6 +553,55 @@ EOF
     check "build step build-env: GRADLE_USER_HOME in the run's own .ci-home, no runner cache" \
         grep -qx "GRADLE_USER_HOME=$BW/build-env/.ci-home/gradle" "$_be"
 
+    # the runner gives the next step, which has the release token, what its command files hold: while
+    # the build user's code runs they are closed to him, and a changed one stops the step. cmd_files:
+    # the files as forgejo-runner 13.3.0 makes them (act/runner/step.go: mode 0666 in one folder,
+    # GITHUB_* and FORGEJO_* name the same); with_files <build_step arguments>: a run that gets them
+    ACT="$BW/act"
+    cmd_files() {
+        rm -rf "$ACT"; mkdir -p "$ACT"; chmod 755 "$ACT"
+        for _p in envs.txt pathcmd.txt outputcmd.txt statecmd.txt SUMMARY.md; do : > "$ACT/$_p"; chmod 666 "$ACT/$_p"; done
+    }
+    with_files() {
+        build_step "$@" GITHUB_ACTIONS=true FORGEJO_ACTIONS=true FORGEJO_TOKEN=zz-fixture GITHUB_TOKEN=zz-fixture \
+            GITHUB_ENV="$ACT/envs.txt" FORGEJO_ENV="$ACT/envs.txt" GITHUB_PATH="$ACT/pathcmd.txt" FORGEJO_PATH="$ACT/pathcmd.txt" \
+            GITHUB_OUTPUT="$ACT/outputcmd.txt" FORGEJO_OUTPUT="$ACT/outputcmd.txt" GITHUB_STATE="$ACT/statecmd.txt" \
+            FORGEJO_STATE="$ACT/statecmd.txt" GITHUB_STEP_SUMMARY="$ACT/SUMMARY.md" FORGEJO_STEP_SUMMARY="$ACT/SUMMARY.md"
+    }
+    # refused_early <name> <message>: the step stopped with the message before the build user ran
+    refused_early() {
+        grep -q "^ERROR: .*$2" "$BW/$1/out.log" && [ ! -s "$BW/$1/setpriv.log" ] && [ ! -e "$BW/$1/.ci-out/module.zip" ]
+    }
+    cmd_files
+    with_files cmd-files "echo zip > \"\$OUT/module.zip\"; stat -c %a $ACT/* > \"\$OUT/modes\"" ""
+    check "build step cmd-files: all five closed to the build user while his code runs" \
+        sh -c 'test "$(grep -cx 600 "$1")" = 5 && test "$(wc -l < "$1")" = 5' - "$BW/cmd-files/.ci-out/modes"
+    check "build step cmd-files: no job token in the environment of the kill, which the build user can read" \
+        sh -c 'grep -q "^PATH=" "$1" && ! grep -q -e zz-fixture -e TOKEN "$1"' - "$BW/cmd-files/setpriv.log.env"
+    for _f in envs.txt pathcmd.txt outputcmd.txt statecmd.txt SUMMARY.md; do
+        cmd_files
+        with_files "cmd-line-$_f" "echo zip > \"\$OUT/module.zip\"; echo BASH_ENV=/evil >> $ACT/$_f" "command files were changed during the build"
+    done
+    cmd_files
+    with_files cmd-swap "echo zip > \"\$OUT/module.zip\"; cp -p $ACT/envs.txt $ACT/n; mv $ACT/n $ACT/envs.txt" "command files were changed during the build"
+    # a folder others can write to, a link, and a runner that names no files: nothing of the build user runs
+    # (build_step expects his kill, so these runs are judged here alone)
+    quiet() { ( ok() { :; }; bad() { :; }; "$@" ); }
+    cmd_files; chmod 777 "$ACT"; quiet with_files cmd-dir 'echo zip > "$OUT/module.zip"' "-"
+    check "build step cmd-dir: a folder others can write to stops the step" refused_early cmd-dir "others can write in the folder"
+    cmd_files; mv "$ACT/envs.txt" "$ACT/real"; ln -s real "$ACT/envs.txt"; quiet with_files cmd-link 'echo zip > "$OUT/module.zip"' "-"
+    check "build step cmd-link: a link stops the step" refused_early cmd-link "is not a regular file of this user"
+    for _f in GITHUB_ACTIONS FORGEJO_ACTIONS; do
+        quiet build_step "cmd-none-$_f" 'echo zip > "$OUT/module.zip"' "-" "$_f=true" GITHUB_ENV= GITHUB_PATH=
+        check "build step cmd-none: a runner ($_f) that names no files stops the step" refused_early "cmd-none-$_f" "the runner names no GITHUB_ENV"
+    done
+    # a kill that failed, or that the build user's code ended first (137): his processes may still run
+    for _f in 1 126 137; do
+        echo "$_f" > "$BW/bin/kill.rc"
+        build_step "kill-rc-$_f" 'echo zip > "$OUT/module.zip"' "cannot end the processes of the build user (exit $_f)"
+        rm -f "$BW/bin/kill.rc"
+    done
+
     # build step with an upstream: upstream commits are merged and reviewed on main first. An upstream
     # UPSTREAM_BRANCH already in main: the dispatched commit is built; one with commits not on main:
     # the build stops before building, nothing merged. build_merge <new|in>
@@ -566,8 +620,8 @@ EOF
             && echo fork > fork.txt && git add fork.txt && git commit -q -m "fork change" \
             && git rev-parse main > "$_m/base" ) > "$_m/setup.log" 2>&1 || _mrc=$?
         [ "$_mrc" = 0 ] || { bad "build step merge-$1: setup"; sed 's/^/    | /' "$_m/setup.log"; return; }
-        : > "$_m/setpriv.log"
-        (cd "$_m/w" && env PATH="$BW/bin:$BASE_PATH" SETPRIV_LOG="$_m/setpriv.log" SERVER_URL=https://forge.invalid \
+        : > "$_m/setpriv.log"; echo "$_m/setpriv.log" > "$BW/bin/current"
+        (cd "$_m/w" && env PATH="$BW/bin:$BASE_PATH" SERVER_URL=https://forge.invalid \
             REPOSITORY=owner/repo BASE_SHA="$(cat "$_m/base")" bash .forgejo/module-ci.sh build "$_m/w") > "$_m/out.log" 2>&1 || _mrc=$?
         _mb="$(cat "$_m/base")"
     }
