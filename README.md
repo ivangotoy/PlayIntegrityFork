@@ -229,7 +229,7 @@ A release's notes also list the `CHANGELOG.md` section whose heading ends in `af
 The module scripts, the native code, the WebUI and the release script have an offline test suite; the module scripts run against stubs in a fake root (no device and no network needed):
 - `sh tests/run.sh` runs every case; `TEST_SH` selects the shell that runs the module scripts (default `sh`), e.g. `TEST_SH=mksh sh tests/run.sh`.
 - Checks whose tools are missing are counted as skips:
-  - native checks: a C++ compiler; the native config check also the json submodule header (`git submodule update --init`, or `PIF_JSON_HPP` set to nlohmann/json's single header); the property hook check a working ThreadSanitizer;
+  - native checks: a C++ compiler; the native config check also the json submodule header (`git submodule update --init`, or `PIF_JSON_HPP` set to nlohmann/json's single header); the property hook check a working ThreadSanitizer; the check that fetched libraries are pinned `cmake`, `make`, `git` and `perl`;
   - WebUI checks: `node`; Java check: `java`;
   - release script checks: `bash`, plus `git`, `python3`, `zip`, `unzip` and `sha256sum` for the release runs, `python3` for the cleanup checks and `git` for the build step checks;
   - parse and workflow checks: `python3`, with its yaml module for YAML and `git` for the dispatched-commit check (JSON parse also works with `node`);

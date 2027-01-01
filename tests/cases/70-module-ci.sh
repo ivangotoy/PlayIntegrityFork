@@ -444,7 +444,8 @@ else
     case_dir BW; mkdir -p "$BW/bin"
     cat > "$BW/bin/setpriv" <<'EOF'
 #!/usr/bin/env bash
-# the kill gets PATH only: the log it writes to is the one "current" beside this stub names
+# the kill gets PATH only: the log it writes to is the one "current" beside this stub names, and
+# real-kill beside it holds PIF_TEST_REAL_KILL
 _d="$(dirname "$0")"; SETPRIV_LOG="$(cat "$_d/current")"
 case " $* " in
     *" kill "*)
@@ -457,7 +458,7 @@ case " $* " in
         elif [ "$#" -eq 4 ] && [ "$1 $2 $3 $4" = "kill -9 -- -1" ]; then set -- -- -1
         else echo "kill-refused" >> "$SETPRIV_LOG"; exit 0; fi
         # the operand parse runs a real kill (signal 0, pid -1): only when PIF_TEST_REAL_KILL=1
-        if [ "${PIF_TEST_REAL_KILL:-0}" != 1 ]; then echo "kill-parse-skipped" >> "$SETPRIV_LOG"; exit 0; fi
+        if [ "$(cat "$_d/real-kill")" != 1 ]; then echo "kill-parse-skipped" >> "$SETPRIV_LOG"; exit 0; fi
         env kill -0 "$@" >> "$SETPRIV_LOG" 2>&1
         echo "kill-parse-rc $?" >> "$SETPRIV_LOG"; exit 0 ;;
 esac
@@ -466,6 +467,7 @@ exec "$@"
 EOF
     printf '#!/bin/sh\nexit 0\n' > "$BW/bin/chown"
     chmod 755 "$BW/bin/setpriv" "$BW/bin/chown"
+    echo "${PIF_TEST_REAL_KILL:-0}" > "$BW/bin/real-kill"
     # build_step <ok|failed>: a work tree with this module-ci.sh and a conf whose build() passes or fails
     # build_step <name> '<build() body>' [<message>]: build() runs the body as the build user; with a
     # message the step must fail with it (a result left in $OUT that root must not read or write),

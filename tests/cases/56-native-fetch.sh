@@ -2,8 +2,9 @@
 # maker can move (tag, branch) is not enough. The real FetchContent blocks run against a local repository.
 
 CM="$ROOT/app/src/main/cpp/CMakeLists.txt"
-if ! command -v cmake >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 || ! command -v perl >/dev/null 2>&1; then
-    skip "fetched libraries are pinned (needs cmake, git and perl)"
+if ! command -v cmake >/dev/null 2>&1 || ! command -v make >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1 \
+    || ! command -v perl >/dev/null 2>&1; then
+    skip "fetched libraries are pinned (needs cmake, make, git and perl)"
 else
     F="$WORK/fetch"; mkdir -p "$F/src" "$F/maker/shadowhook/src/main/cpp"
     sed -n '/^FetchContent_Declare(/,/^)/p' "$CM" > "$F/decl"
@@ -27,7 +28,7 @@ else
       sed -n '/^FetchContent_GetProperties(/,/^endif()/p' "$CM"
       echo 'file(READ ${shadowhook_SOURCE_DIR}/shadowhook/src/main/cpp/sh_linker.c X)'
       echo 'file(WRITE ${CMAKE_BINARY_DIR}/taken "${X}")'; } > "$F/src/CMakeLists.txt"
-    fetch() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 cmake -S "$F/src" -B "$F/$1" > "$F/$1.log" 2>&1; }
+    fetch() { GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 cmake -G "Unix Makefiles" -S "$F/src" -B "$F/$1" > "$F/$1.log" 2>&1; }
     fetch b1
     check "fetched library: first build takes the code, patched" has_line "$F/b1/taken" 'int sh_linker_init_dummy(void); /* one */'
     echo 'int sh_linker_init(void); /* two */' > "$S"
