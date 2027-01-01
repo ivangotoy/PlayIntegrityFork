@@ -521,6 +521,12 @@ private:
         std::vector<std::string> eraseKeys;
         for (auto &jsonList: json.items()) {
             if (verboseLogs > 1) LOGD("Parsing %s", jsonList.key().c_str());
+            if (jsonList.value().is_structured()) {
+                // No setting is a list or an object, and dump() for Java calls itself once per level
+                LOGD("Error parsing %s!", jsonList.key().c_str());
+                eraseKeys.push_back(jsonList.key());
+                continue;
+            }
             if (jsonList.key().find_first_of("*.") != std::string::npos) {
                 // Name contains . or * (wildcard) so assume real property name
                 if (!jsonList.value().is_null() && jsonList.value().is_string()) {

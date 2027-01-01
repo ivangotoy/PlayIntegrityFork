@@ -42,6 +42,7 @@
 - Include upstream WebUI change to open the Output box when root access through the app hosting the WebUI is missing
 - Fix the WebUI page to return to where it was scrolled to when the fullscreen output is closed
 - Name .json files in the WebUI import hints, and every refused character in its import error
+- Fix a list or an object as a value in the config to be skipped by the Zygisk module, as a deeply nested one ended the DroidGuard process on every start
 - Fix autopif4 to treat what it downloads as text only: no file patterns in the device list, no Factory Image address that is not a web address, and no page larger than 64 MiB
 
 ## Custom Fork v18
