@@ -44,7 +44,7 @@ JS
     check "webui: import handlers log skipped keys" test "$(grep -c 'Skipped entries a prop line' "$H")" -eq 2
 fi
 
-# every measured row (followup2 evidence: migrate.sh under bash, busybox sh, dash, mksh, then the native
+# every measured row (measured with migrate.sh under bash, busybox sh, dash, mksh, then the native
 # reader): a value or key that travels is written literally, one that does not is never written
 if command -v node >/dev/null 2>&1; then
     sed -n '/^function jsonToProp(/,/^}$/p' "$ROOT/module/webroot/index.html" > "$W/rows.js"

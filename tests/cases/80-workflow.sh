@@ -36,7 +36,8 @@ wf_concurrency() {
 check "workflow: one top-level concurrency group, cancel-in-progress false" wf_concurrency "$WF"
 
 # The fork releases above the code module.prop builds (already published), so root managers
-# offer it as an update: released versionCode = module.prop's + offset
+# offer it as an update: released versionCode = module.prop's + offset,
+# raised above the highest published one when needed
 off=$(sed -n 's/^VERSION_CODE_OFFSET=//p' "$ROOT/.forgejo/module-ci.conf")
 check "module-ci.conf: release versionCode above module.prop's" [ "${off:-0}" -ge 1 ]
 # the release stops below VERSION_CODE_FLOOR: a floor above module.prop's code + offset (raised

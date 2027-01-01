@@ -1,4 +1,4 @@
-# WebUI config writes and removal (module/webroot/index.html): the real inline script runs under node
+# WebUI config writes and removal, mode and skip switches, logcat save (module/webroot/index.html): the real inline script runs under node
 # with a minimal fake DOM; ksu.exec runs each command with sh in the fake root (lib.sh path rewrite).
 # A write that fails must leave the old custom.pif.prop as it was, leave no temp file, and not be
 # reported as done (no success log, no migrate.sh or killpi.sh); a failed removal must not be
@@ -231,7 +231,7 @@ check "webui setMode match, rm fails: failure logged" grep -q "Removing skipmatc
     node "$WJS" "$WORK/webui-write-page.js" "$W" piflog /dev/null "$W/log-grep2.json" 2> "$W/log-grep2.err"
     rm -f "$W/bin/grep"
     check "webui save logcat, grep error: not reported as saved" sh -c 'test -s "$1" && ! grep -q "✓" "$1" && grep -q "pif.log failed" "$1"' - "$W/log-grep2.json"
-    # setFlag on a full disk (F89): toybox sed -i (Android's sed) renames its cut-off temp file over the
+    # setFlag on a full disk: toybox sed -i (Android's sed) renames its cut-off temp file over the
     # file it edits and exits 1, and toybox cp leaves an empty copy and exits 0. Neither may empty the
     # live custom.pif.prop; the change is reported as failed and nothing is killed.
     for FT in sed cp; do
@@ -251,7 +251,7 @@ check "webui setMode match, rm fails: failure logged" grep -q "Removing skipmatc
         check "webui setFlag, full disk ($FT): no temp file left" test ! -e "$C.tmp"
         check "webui setFlag, full disk ($FT): not reported as set, nothing killed" sh -c 'test -s "$1" && ! grep -q "Spoof Build off\|Set spoofBuild\|killpi.sh" "$1"' - "$W/flag-full.json"
     done
-    # a base64 -d that cuts its write short and still exits 0 (busybox on a full disk, measured; F94):
+    # a base64 -d that cuts its write short and still exits 0 (busybox on a full disk, measured):
     # the cut-off temp file is not renamed over the config and the write is not reported as done
     for SC in save url file; do
         new_root

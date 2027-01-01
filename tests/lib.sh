@@ -52,8 +52,8 @@ new_root() {
     export PATH STUB_PROPS STUB_LOG
 }
 
-# copy_module <dest>: module/ files with device paths moved into $W; the gitignored build
-# outputs (zygisk/, classes.dex, pif.json) left by assembleRelease are not copied
+# copy_module <dest>: module/ files with device paths moved into $W; the gitignored
+# build outputs of assembleRelease (zygisk/, classes.dex) and a local pif.json are not copied
 copy_module() {
     (cd "$ROOT/module" && find . -type d) | while read -r d; do
         case "$d" in ./zygisk|./zygisk/*) continue ;; esac

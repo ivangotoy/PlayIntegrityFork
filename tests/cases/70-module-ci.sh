@@ -1,4 +1,4 @@
-# .forgejo/module-ci.sh release mode, fully offline: a local bare repo stands in for the
+# .forgejo/module-ci.sh release mode and build step, fully offline: a local bare repo stands in for the
 # forge's git side, a stub curl for its API (fails on any request it does not know).
 # Made-up token; the check is that it reaches the API as a header and never appears in argv.
 
