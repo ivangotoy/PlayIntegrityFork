@@ -40,6 +40,7 @@
 - Include upstream WebUI changes to keep the page, the fullscreen output and the editor clear of system bars and display cutouts
 - Include upstream WebUI fix for the Output header moving down when expanded
 - Include upstream WebUI change to open the Output box when root access through the app hosting the WebUI is missing
+- Fix the WebUI page to return to where it was scrolled to when the fullscreen output is closed
 - Name .json files in the WebUI import hints, and every refused character in its import error
 
 ## Custom Fork v18
