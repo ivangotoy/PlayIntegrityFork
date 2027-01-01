@@ -23,7 +23,7 @@ check "SECURITY_PATCH from bulletin" has_line "$C" "SECURITY_PATCH=2025-01-05"
 check "first API level default" has_line "$C" "DEVICE_INITIAL_SDK_INT=37"
 check "strong config: spoofProvider=0" has_line "$C" "spoofProvider=0"
 check "Tricky Store present: security_patch not commented" has_line "$C" "ro.build.version.security_patch=2025-01-05"
-if date --version 2>/dev/null | grep -q GNU || { date -D '%a, %d %b %Y %H:%M:%S %Z' -d "Tue, 07 Jan 2025 10:00:00 GMT" >/dev/null 2>&1 && date -D '%s' -d 86400 >/dev/null 2>&1; }; then
+if date --version 2>/dev/null | grep -q GNU || { date -D '%a, %d %b %Y %H:%M:%S %Z' -d "Tue, 07 Jan 2025 10:00:00 GMT" >/dev/null 2>&1 && [ "$(date -u -D '%s' -d 86400 '+%Y-%m-%d' 2>/dev/null)" = 1970-01-02 ]; }; then
     check "release date comment" has_text "$C" "Canary Released: 2025-01-07"
     check "expiry date comment" has_text "$C" "Estimated Expiry: 2025-02-18"
 else
