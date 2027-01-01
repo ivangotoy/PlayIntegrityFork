@@ -201,11 +201,11 @@
         <span class="sw"><input type="checkbox" id="migrateForce"><i></i></span>
       </label>
 
-      <div class="hint" style="margin:10px 0">Select a local .prop file via Android File Picker:</div>
+      <div class="hint" style="margin:10px 0">Select a local .prop or .json file via Android File Picker:</div>
       <input type="file" id="filePicker" onchange="handleFileSelect(event)">
       <button onclick="document.getElementById('filePicker').click()" class="input-base browse-btn">Browse Local Storage...</button>
 
-      <div class="hint" style="margin:0 0 10px">Or download a .prop file via URL:</div>
+      <div class="hint" style="margin:0 0 10px">Or download a .prop or .json file via URL:</div>
       <input type="text" id="customPrintInput" placeholder="https://..." class="input-base custom-input">
       <div class="util mt-0">
         <button onclick="submitCustomUrl()">Apply From URL</button>
@@ -440,7 +440,7 @@ async function setFlag(k,v){
 // Imported custom.pif.json -> custom.pif.prop text; anything that is not a JSON object is returned as is.
 // Values are written as their literal text. Characters a prop line can't carry unchanged through
 // migrate.sh and the native reader (measured: CR, LF, tab, NUL, #, =, glob * ? [, {a,b}, double or
-// trailing spaces in values; =, NUL or a leading # in keys; in both, a backslash that starts a JSON
+// trailing spaces in values; CR, LF, =, NUL or a leading # in keys; in both, a backslash that starts a JSON
 // escape, which the native reader decodes, and a quote followed by a comma or a slash (in keys also
 // a colon), with which the native reader ends the text early: a further key or a comment) are not written: such optional entries are
 // skipped and their keys added to `skipped`; for a build field migrate.sh needs, the import fails.
@@ -471,7 +471,7 @@ function jsonToProp(text, skipped = []) {
   };
   const parseEntries = t => { try { const o = JSON.parse("{" + t.trim().replace(/,$/, "") + "}"); return o && typeof o === "object" && !Array.isArray(o) ? o : null; } catch (e) { return null; } };
   const finish = out => {
-    if (failed.length) throw new Error("Not imported: " + failed.join(", ") + " can't be written to a prop line (newline, CR, tab, NUL, #, =, * ? [, {a,b}, double or trailing spaces, backslash escapes)");
+    if (failed.length) throw new Error("Not imported: " + failed.join(", ") + " can't be written to a prop line (newline, CR, tab, NUL, #, =, * ? [, {a,b}, double or trailing spaces, backslash escapes, a quote before a comma or slash)");
     return out;
   };
   const fromObject = () => { skipped.length = 0; failed.length = 0; return finish(Object.entries(obj).map(([k, v]) => entry(k, v, false)).filter(Boolean).join("\n") + "\n"); };

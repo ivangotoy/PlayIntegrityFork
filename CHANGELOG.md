@@ -33,6 +33,15 @@
 - Include upstream Action change to drop KsuWebUI-SN support, which is no longer maintained
 - Fix autopif4 to stop when it cannot enter its work directory, instead of deleting and writing files relative to the directory it was started from
 
+#### Fork build after v19(190001)-CI-ci19
+
+- Include upstream Action change to generate a print when run from STingerLab-SN instead of opening another WebUI app, without the closing delay on APatch
+- Include upstream WebUI change to follow the system (Monet) colors, with a theme button that cycles Auto, Light and Dark
+- Include upstream WebUI changes to keep the page, the fullscreen output and the editor clear of system bars and display cutouts
+- Include upstream WebUI fix for the Output header moving down when expanded
+- Include upstream WebUI change to open the Output box when root access through the app hosting the WebUI is missing
+- Name .json files in the WebUI import hints, and every refused character in its import error
+
 ## Custom Fork v18
 
 - Support further upstream prop area compacting implementation
