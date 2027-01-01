@@ -75,6 +75,9 @@ if [ "$DIR" = /data/adb/modules/playintegrityfork ]; then
 fi;
 cd "$DIR" || die "Failed to enter $DIR";
 rm -f PIXEL_*;
+# downloads are not authenticated: no file patterns in them, and no file larger than 64 MiB
+set -f;
+ulimit -f 131072;
 
 item "Crawling Android Developers for latest Pixel Beta device list ...";
 wget -q -T 10 -O PIXEL_VERSIONS_HTML --no-check-certificate "https://developer.android.com/about/versions" 2>&1 || exit 1;
@@ -133,6 +136,11 @@ fi;
 echo "Android $(grep 'releaseTrackVersionName' PIXEL_CANARY_JSON | cut -d\" -f4)";
 
 FI="$(grep 'factoryImageDownloadUrl' PIXEL_CANARY_JSON | cut -d\" -f4)";
+case "$FI" in
+  *[!A-Za-z0-9:/?=\&.,_~%+-]*) FI="";;
+  http://*|https://*) ;;
+  *) FI="";;
+esac;
 FI_HOST="$(echo "$FI" | sed 's;^.*://\(.*\)$;\1;' | cut -d/ -f1)";
 FI_PATH="/$(echo "$FI" | sed 's;^.*://\(.*\)$;\1;' | cut -d/ -f2-)";
 case "$FI_HOST" in
