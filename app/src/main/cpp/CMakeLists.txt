@@ -12,7 +12,7 @@ include(FetchContent)
 FetchContent_Declare(
   shadowhook
   GIT_REPOSITORY https://github.com/bytedance/android-inline-hook.git
-  GIT_TAG        v2.0.1
+  GIT_TAG        854c775c2c3676e57a0f383597ebf420b5204161 # v2.0.1
   PATCH_COMMAND  perl -pi -e "s/sh_linker_init/sh_linker_init_dummy/g" shadowhook/src/main/cpp/sh_linker.c
 )
 FetchContent_GetProperties(shadowhook)
